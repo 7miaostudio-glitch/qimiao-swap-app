@@ -27,38 +27,126 @@ if (!dataApiReady) {
     const auth = authSdk.getAuth(app);
     const firestore = dbSdk.getFirestore(app);
     const googleProvider = new authSdk.GoogleAuthProvider();
-    let dataRef;
-
+    // Version 2: atomic, size-bounded snapshot chunks; leave legacy main intact.
+    const cacheKey = 'qimiao_swap_v1';
+    const markerKey = uid => cacheKey + ':synced:' + uid;
+    const encode = data => JSON.stringify({stocks:data.stocks||[], trades:data.trades||[], orders:data.orders||[], folders:data.folders||[]});
+    const empty = data => !data.stocks?.length && !data.trades?.length && !data.orders?.length && (data.folders||[]).every(f=>f.id==='big-bang'&&f.name==='Big Bang');
+    const hash = async str => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(str))), b=>b.toString(16).padStart(2,'0')).join('');
+    const split = str => {
+      const parts=[];
+      // 180,000 UTF-16 units <= 540,000 UTF-8 bytes, safely below Firestore's limit.
+      for(let i=0;i<str.length;){
+        let end=Math.min(i+180000,str.length);
+        if(end<str.length && /[\uD800-\uDBFF]/.test(str[end-1])) end--;
+        parts.push(str.slice(i,end)); i=end;
+      }
+      return parts;
+    };
+    let session=null, queue=Promise.resolve(), loading=false;
+    const refs = uid => ({
+      meta:dbSdk.doc(firestore,'users',uid,'appData','snapshot_v2'),
+      legacy:dbSdk.doc(firestore,'users',uid,'appData','main'),
+      chunk:i=>dbSdk.doc(firestore,'users',uid,'appData','snapshot_v2_part_'+i)
+    });
+    async function readRemote(uid){
+      const r=refs(uid);
+      return dbSdk.runTransaction(firestore,async tx=>{
+        const meta=await tx.get(r.meta);
+        if(meta.exists()){
+          const m=meta.data();
+          if(!Number.isInteger(m.count)||m.count<1||m.count>100||typeof m.revision!=='string')throw Error('无效的云端分块索引');
+          const docs=await Promise.all(Array.from({length:m.count},(_,i)=>tx.get(r.chunk(i))));
+          if(docs.some(d=>!d.exists()||d.data().revision!==m.revision||typeof d.data().text!=='string'))throw Error('云端分块不完整');
+          const raw=docs.map(d=>d.data().text).join('');
+          if(await hash(raw)!==m.hash)throw Error('云端数据校验失败');
+          const data=JSON.parse(raw);
+          if(!Array.isArray(data.stocks)||!Array.isArray(data.trades))throw Error('云端数据格式不正确');
+          return {data,revision:m.revision};
+        }
+        const legacy=await tx.get(r.legacy);
+        const data=legacy.exists()?legacy.data():null;
+        if(data&&(!Array.isArray(data.stocks)||!Array.isArray(data.trades)))throw Error('旧版云端数据格式不正确');
+        return {data,revision:null};
+      });
+    }
+    async function writeSnapshot(s,raw){
+      const parts=split(raw);
+      const digest=await hash(raw);
+      const revision=crypto.randomUUID();
+      const r=refs(s.uid);
+      await dbSdk.runTransaction(firestore,async tx=>{
+        const current=await tx.get(r.meta);
+        const old=current.exists()?current.data():null;
+        if((old?.revision||null)!==s.revision)throw Error('另一台设备已更新云端，请重新连接并核对资料');
+        if(old&&(!Number.isInteger(old.count)||old.count<1||old.count>100))throw Error('云端索引异常');
+        for(let i=0;i<parts.length;i++)tx.set(r.chunk(i),{text:parts[i],revision});
+        for(let i=parts.length;i<(old?.count||0);i++)tx.delete(r.chunk(i));
+        tx.set(r.meta,{revision,count:parts.length,hash:digest,updatedAt:dbSdk.serverTimestamp()});
+      });
+      s.revision=revision;
+      localStorage.setItem(markerKey(s.uid),digest);
+    }
     async function saveData(data) {
-      if (!dataRef) {
-        status.textContent = '本机缓存已保存；登录 Google 账号后即可同步到其他设备。';
+      if(!session||loading){
+        status.textContent='本机缓存已保存；请连接 Google 账号完成同步。';
         return;
       }
-      status.textContent = '正在同步到 Firebase…';
-      await dbSdk.setDoc(dataRef, {
-        stocks: data.stocks,
-        trades: data.trades,
-        orders: data.orders || [],
-        folders: data.folders || [],
-        updatedAt: dbSdk.serverTimestamp(),
-      });
-      status.textContent = '已同步到 Firebase';
-    }
-
-    async function loadUserData(user) {
-      dataRef = dbSdk.doc(firestore, 'users', user.uid, 'appData', 'main');
-      const snapshot = await dbSdk.getDoc(dataRef);
-      if (snapshot.exists()) {
-        const remote = snapshot.data();
-        if (Array.isArray(remote.stocks) && Array.isArray(remote.trades)) {
-          window.setAppDb({ stocks: remote.stocks, trades: remote.trades, orders: Array.isArray(remote.orders) ? remote.orders : [], folders: Array.isArray(remote.folders) ? remote.folders : [] });
-          localStorage.setItem('qimiao_swap_v1', JSON.stringify(window.getAppDb()));
+      const s=session,raw=encode(data);
+      const task=queue.catch(()=>{}).then(async ()=>{
+        if(session!==s||auth.currentUser?.uid!==s.uid)throw Error('账号或同步状态已变更');
+        status.textContent='正在同步到 Firebase…';
+        try{
+          await writeSnapshot(s,raw);
+          status.textContent='已同步到 Firebase';
+        }catch(error){
+          if(session===s)session=null;
+          throw error;
         }
-      } else {
-        // First login for this account: upload this browser's current local data.
-        await saveData(window.getAppDb());
-      }
-      window.render();
+      });
+      queue=task;
+      return task;
+    }
+    async function loadUserData(user) {
+      if(loading)return;
+      loading=true;
+      session=null;
+      try{
+        await queue.catch(()=>{});
+        const remote=await readRemote(user.uid);
+        const local=window.getAppDb();
+        const localRaw=encode(local);
+        const remoteRaw=remote.data?encode(remote.data):null;
+        const localHash=await hash(localRaw);
+        const remoteHash=remoteRaw?await hash(remoteRaw):null;
+        const marker=localStorage.getItem(markerKey(user.uid));
+        let useLocal=!remote.data||localRaw===remoteRaw;
+        if(remote.data&&localRaw!==remoteRaw){
+          if(marker===localHash||(!marker&&empty(local)))useLocal=false;
+          else if(marker===remoteHash)useLocal=true;
+          else {
+            const localChoice=confirm('本机与云端资料不同。请确认已导出 JSON 备份。按「确定」将本机资料上传为新版云端数据；按「取消」将询问是否使用云端资料。');
+            if(localChoice)useLocal=true;
+            else if(confirm('确定使用云端资料替换本机？请确保已备份本机资料。'))useLocal=false;
+            else throw Error('已取消同步，保留本机资料');
+          }
+        }
+        if(encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
+        const s={uid:user.uid,revision:remote.revision};
+        if(useLocal){
+          if(!remote.revision||localRaw!==remoteRaw)await writeSnapshot(s,localRaw);
+          else localStorage.setItem(markerKey(user.uid),localHash);
+        }else{
+          if(!remote.revision)await writeSnapshot(s,remoteRaw);
+          if(encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
+          window.setAppDb(remote.data);
+          localStorage.setItem(cacheKey,encode(window.getAppDb()));
+          localStorage.setItem(markerKey(user.uid),await hash(encode(window.getAppDb())));
+        }
+        if(useLocal&&encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
+        session=s;
+        window.render();
+      }finally{loading=false;}
     }
 
     window.firebaseStore = { save: saveData };
@@ -67,7 +155,9 @@ if (!dataApiReady) {
       status.textContent = '正在连接 Google 账号…';
       try {
         let user;
-        if (auth.currentUser?.isAnonymous) {
+        if(auth.currentUser && !auth.currentUser.isAnonymous){
+          user=auth.currentUser;
+        } else if (auth.currentUser?.isAnonymous) {
           try {
             const linked = await authSdk.linkWithPopup(auth.currentUser, googleProvider);
             user = linked.user;
