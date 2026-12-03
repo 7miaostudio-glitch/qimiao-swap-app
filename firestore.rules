@@ -1,6 +1,37 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Replace this placeholder with the existing admin's Firebase Authentication UID.
+    // Do not deploy these rules with the placeholder unchanged.
+    function vipAdmin() { return request.auth != null && request.auth.uid == "REPLACE_WITH_ADMIN_FIREBASE_UID"; }
+    match /publicEvents/bigbang-kl {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if vipAdmin() && request.resource.data.keys().hasOnly(['items','updatedAt']);
+      allow delete: if vipAdmin();
+      match /requests/{requestId} {
+        allow read: if vipAdmin() || (request.auth != null && resource.data.vipUid == request.auth.uid);
+        allow create: if request.auth != null
+          && request.resource.data.keys().hasOnly(['vipUid','ig','stockId','stockName','qty','offer','photo','status','createdAt'])
+          && request.resource.data.vipUid == request.auth.uid
+          && request.resource.data.ig is string && request.resource.data.ig.matches('^[a-zA-Z0-9._]{1,30}/{userId}/appData/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}
+)
+          && request.resource.data.stockId is string && request.resource.data.stockId.size() <= 100
+          && request.resource.data.stockName is string && request.resource.data.stockName.size() <= 150
+          && request.resource.data.qty is int && request.resource.data.qty >= 1 && request.resource.data.qty <= 20
+          && request.resource.data.offer is string && request.resource.data.offer.size() >= 1 && request.resource.data.offer.size() <= 500
+          && request.resource.data.photo is string && request.resource.data.photo.matches('^https://.+') && request.resource.data.photo.size() <= 500
+          && request.resource.data.status == 'Pending'
+          && request.resource.data.createdAt == request.time;
+        allow update: if vipAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
+          && request.resource.data.status in ['Confirmed','Declined','Cancelled','Collected'];
+        allow delete: if false;
+      }
+    }
     match /users/{userId}/appData/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
