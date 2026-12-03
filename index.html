@@ -181,7 +181,7 @@
                 <div id="receivedList" class="reportGrid"></div>
             </div>
             <div class="panel">
-                <h2>数据备份与恢复</h2>
+                <h2>VIP 网站同步</h2><p class="note">仅发布 Big Bang 物料名称及可交换数，不公开私人交换记录、电话、照片或备注。首次启用前必须配置 Firebase 规则。</p><div class="row"><button class="btn" id="vipPublish" type="button">启用 / 发布库存</button><button class="btn alt" id="vipRefresh" type="button">刷新 VIP 申请</button></div><p id="vipSyncStatus" role="status"></p><div id="vipRequests"></div></div><div class="panel"><h2>数据备份与恢复</h2>
                 <p class="note">数据会同步到 Firebase；本机也保留一份缓存。首次使用请配置 Firebase、启用 Google 登录并创建 Firestore。登录同一 Google 账号即可在各设备同步。照片随记录保存在 Firestore 文档中。</p>
                 <div class="row"><button class="btn" onclick="exportJSON()">⬇ 备份 JSON</button><button class="btn alt"
                         onclick="exportCSV()">⬇ 导出 CSV</button></div><label>恢复 JSON 备份（会替换当前所有记录）</label><input
