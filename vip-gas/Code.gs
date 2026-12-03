@@ -1,0 +1,1 @@
+function doGet(){return HtmlService.createHtmlOutputFromFile('Index').setTitle('QI MIAO BIGBANG 20th KL').addMetaTag('viewport','width=device-width, initial-scale=1');}
