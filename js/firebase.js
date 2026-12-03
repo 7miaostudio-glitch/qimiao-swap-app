@@ -64,7 +64,7 @@ if (!dataApiReady) {
         const stock=data.stocks.find(s=>s.id===req.stockId);
         if(data.trades.some(t=>t.id==='vip-'+id))throw Error('申请已登记');
         data.trades.push({id:'vip-'+id,folderId:stock.folderId,person:req.ig,account:'@'+req.ig,igLink:'',phone:'',wechat:'',method:'场地互换',giveItems:[{stockId:req.stockId,qty:req.qty}],receiveItems:[{name:req.offer,qty:1}],status:'已确认',date:'',note:'VIP website request · '+req.photo});
-        tx.set(dataRef,privatePayload(data));tx.set(eventRef,cataloguePayload(data));tx.update(reqRef,{status:'Confirmed',updatedAt:dbSdk.serverTimestamp()});
+        tx.set(dataRef,privatePayload(data),{merge:true});tx.set(eventRef,cataloguePayload(data));tx.update(reqRef,{status:'Confirmed',updatedAt:dbSdk.serverTimestamp()});
         return {stocks:data.stocks,trades:data.trades,orders:data.orders||[],folders:data.folders||[]};
       }));
       if(updated){window.setAppDb(updated);localStorage.setItem('qimiao_swap_v1',JSON.stringify(window.getAppDb()));window.render();}
@@ -73,7 +73,7 @@ if (!dataApiReady) {
     const publishButton=document.getElementById('vipPublish');
     publishButton.onclick=async()=>{publishButton.disabled=true;try{
       if(!auth.currentUser||auth.currentUser.isAnonymous||!dataRef)throw Error('请先登录管理员 Google 账号');
-      await queueWrite(()=>dbSdk.runTransaction(firestore,async tx=>{const snap=await tx.get(dataRef);if(!snap.exists())throw Error('未找到云端数据');tx.set(eventRef,cataloguePayload(snap.data()));}));
+      await queueWrite(()=>dbSdk.runTransaction(firestore,async tx=>{const snap=await tx.get(dataRef);if(!snap.exists())throw Error('未找到云端数据');tx.set(eventRef,cataloguePayload(snap.data()));tx.update(dataRef,{vipSyncEnabled:true});}));
       localStorage.setItem('qimiao-vip-sync-'+auth.currentUser.uid,'yes');uiStatus('VIP 同步已启用，只发布 Big Bang 物料名称和可交换数');await refreshRequests();
     }catch(e){uiStatus(e.message)}finally{publishButton.disabled=false}};
     document.getElementById('vipRefresh').onclick=()=>refreshRequests().catch(e=>uiStatus(e.message));
@@ -85,7 +85,7 @@ if (!dataApiReady) {
       status.textContent='正在同步到 Firebase…';
       await queueWrite(async()=>{
         // Preserve existing private writes, even before VIP rules are installed.
-        await dbSdk.setDoc(dataRef,privatePayload(snapshot));
+        await dbSdk.setDoc(dataRef,privatePayload(snapshot),{merge:true});
         if(syncEnabled()){
           try {
             const batch=dbSdk.writeBatch(firestore);
@@ -105,6 +105,8 @@ if (!dataApiReady) {
       const snapshot = await dbSdk.getDoc(dataRef);
       if (snapshot.exists()) {
         const remote = snapshot.data();
+        if(remote.vipSyncEnabled===true)localStorage.setItem('qimiao-vip-sync-'+user.uid,'yes');
+        else localStorage.removeItem('qimiao-vip-sync-'+user.uid);
         if (Array.isArray(remote.stocks) && Array.isArray(remote.trades)) {
           window.setAppDb({ stocks: remote.stocks, trades: remote.trades, orders: Array.isArray(remote.orders) ? remote.orders : [], folders: Array.isArray(remote.folders) ? remote.folders : [] });
           localStorage.setItem('qimiao_swap_v1', JSON.stringify(window.getAppDb()));
