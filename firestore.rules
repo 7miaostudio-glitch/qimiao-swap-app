@@ -16,6 +16,15 @@ service cloud.firestore {
         && request.resource.data.items is list
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
+      match /lookup/{vipUid} {
+        allow get: if vipAdmin() || (request.auth != null && request.auth.uid == vipUid);
+        allow list: if false;
+        allow create, update: if vipAdmin()
+          && request.resource.data.keys().hasOnly(['records','updatedAt'])
+          && request.resource.data.records is list
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
       match /requests/{requestId} {
         allow read: if vipAdmin() ||
           (request.auth != null && resource.data.vipUid == request.auth.uid);
