@@ -1,5 +1,5 @@
-// Paste the Web app configuration from Firebase Console > Project settings > Your apps.
 import { EVENT, publicCatalogue } from './vip-sync.js';
+// Paste the Web app configuration from Firebase Console > Project settings > Your apps.
 const firebaseConfig = {
   apiKey: "AIzaSyDBZNV_6Zrv85l9vWN9VaFinNsgxHMWYsc",
   authDomain: "qimiaoswap.firebaseapp.com",
@@ -28,15 +28,31 @@ if (!dataApiReady) {
     const auth = authSdk.getAuth(app);
     const firestore = dbSdk.getFirestore(app);
     const googleProvider = new authSdk.GoogleAuthProvider();
-    let dataRef;
-    const eventRef = dbSdk.doc(firestore, 'publicEvents', EVENT);
-    const requestsRef = dbSdk.collection(eventRef,'requests');
-    let writeQueue=Promise.resolve();
-    const syncEnabled=()=>!!auth.currentUser && localStorage.getItem('qimiao-vip-sync-'+auth.currentUser.uid)==='yes';
-    const privatePayload=data=>({stocks:data.stocks,trades:data.trades,orders:data.orders||[],folders:data.folders||[],updatedAt:dbSdk.serverTimestamp()});
+    // Version 2: atomic, size-bounded snapshot chunks; leave legacy main intact.
+    const cacheKey = 'qimiao_swap_v1';
+    const markerKey = uid => cacheKey + ':synced:' + uid;
+    const encode = data => JSON.stringify({stocks:data.stocks||[], trades:data.trades||[], orders:data.orders||[], folders:data.folders||[]});
+    const empty = data => !data.stocks?.length && !data.trades?.length && !data.orders?.length && (data.folders||[]).every(f=>f.id==='big-bang'&&f.name==='Big Bang');
+    const hash = async str => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(str))), b=>b.toString(16).padStart(2,'0')).join('');
+    const split = str => {
+      const parts=[];
+      // 180,000 UTF-16 units <= 540,000 UTF-8 bytes, safely below Firestore's limit.
+      for(let i=0;i<str.length;){
+        let end=Math.min(i+180000,str.length);
+        if(end<str.length && /[\uD800-\uDBFF]/.test(str[end-1])) end--;
+        parts.push(str.slice(i,end)); i=end;
+      }
+      return parts;
+    };
+    let session=null, queue=Promise.resolve(), loading=false;
+    const refs = uid => ({
+      meta:dbSdk.doc(firestore,'users',uid,'appData','snapshot_v2'),
+      legacy:dbSdk.doc(firestore,'users',uid,'appData','main'),
+      chunk:i=>dbSdk.doc(firestore,'users',uid,'appData','snapshot_v2_part_'+i)
+    });
+    const eventRef=dbSdk.doc(firestore,'publicEvents',EVENT);
+    const requestsRef=dbSdk.collection(eventRef,'requests');
     const cataloguePayload=data=>({items:publicCatalogue(data),updatedAt:dbSdk.serverTimestamp()});
-    const requestStatus = t=>t.status==='已取消'?'Cancelled':t.status==='已完成'?'Collected':'Confirmed';
-    function queueWrite(fn){const result=writeQueue.then(fn);writeQueue=result.catch(()=>{});return result;}
     function uiStatus(msg){document.getElementById('vipSyncStatus').textContent=msg;}
     function renderRequests(requests){
       const box=document.getElementById('vipRequests');box.replaceChildren();
@@ -50,81 +66,192 @@ if (!dataApiReady) {
       }
       if(!requests.length)box.textContent='暂无 VIP 申请';
     }
-    async function refreshRequests(){if(!auth.currentUser||!syncEnabled())return;const snap=await dbSdk.getDocs(requestsRef);renderRequests(snap.docs.map(d=>({...d.data(),id:d.id}))); }
-    async function decideRequest(id,action){
-      if(!syncEnabled()||!dataRef)throw Error('请先启用 VIP 同步');
-      const reqRef=dbSdk.doc(requestsRef,id);
-      const updated=await queueWrite(()=>dbSdk.runTransaction(firestore,async tx=>{
-        const [p,r]=await Promise.all([tx.get(dataRef),tx.get(reqRef)]);
-        if(!p.exists()||!r.exists()||r.data().status!=='Pending')throw Error('申请已更改，请刷新');
-        const data=p.data(), req=r.data();
-        if(action==='Declined'){tx.update(reqRef,{status:'Declined',updatedAt:dbSdk.serverTimestamp()});return null;}
-        const item=publicCatalogue(data).find(s=>s.id===req.stockId);
-        if(!item||item.available<req.qty)throw Error('可交换数量不足');
-        const stock=data.stocks.find(s=>s.id===req.stockId);
-        if(data.trades.some(t=>t.id==='vip-'+id))throw Error('申请已登记');
-        data.trades.push({id:'vip-'+id,folderId:stock.folderId,person:req.ig,account:'@'+req.ig,igLink:'',phone:'',wechat:'',method:'场地互换',giveItems:[{stockId:req.stockId,qty:req.qty}],receiveItems:[{name:req.offer,qty:1}],status:'已确认',date:'',note:'VIP website request · '+req.photo});
-        tx.set(dataRef,privatePayload(data),{merge:true});tx.set(eventRef,cataloguePayload(data));tx.update(reqRef,{status:'Confirmed',updatedAt:dbSdk.serverTimestamp()});
-        return {stocks:data.stocks,trades:data.trades,orders:data.orders||[],folders:data.folders||[]};
-      }));
-      if(updated){window.setAppDb(updated);localStorage.setItem('qimiao_swap_v1',JSON.stringify(window.getAppDb()));window.render();}
-      await refreshRequests();uiStatus('申请已更新');
+    async function refreshRequests(){if(!auth.currentUser||!session?.vip)return;const snap=await dbSdk.getDocs(requestsRef);renderRequests(snap.docs.map(d=>({...d.data(),id:d.id}))); }
+
+    function assertSession(s){if(!s||session!==s||loading||auth.currentUser?.uid!==s.uid)throw Error('请重新连接 Google 账号');}
+    function enqueue(fn){const task=queue.catch(()=>{}).then(fn);queue=task;return task;}
+    async function publishCatalogue(s,raw,enable=false){
+      await dbSdk.runTransaction(firestore,async tx=>{
+        const meta=await tx.get(refs(s.uid).meta);
+        if(!meta.exists()||meta.data().revision!==s.revision)throw Error('云端资料已更新，请重新连接');
+        if(!enable&&!meta.data().vipSyncEnabled)return;
+        const data=JSON.parse(raw);
+        const linked=data.trades.filter(t=>String(t.id).startsWith('vip-'));
+        const requestDocs=await Promise.all(linked.map(t=>tx.get(dbSdk.doc(requestsRef,t.id.slice(4)))));
+        tx.set(eventRef,cataloguePayload(data));
+        for(let i=0;i<linked.length;i++){
+          const d=requestDocs[i],t=linked[i];
+          const next=t.status==='已取消'?'Cancelled':t.status==='已完成'?'Collected':'Confirmed';
+          if(d.exists()&&['Confirmed','Cancelled','Collected'].includes(d.data().status)&&d.data().status!==next)
+            tx.update(d.ref,{status:next,updatedAt:dbSdk.serverTimestamp()});
+        }
+        if(enable)tx.update(refs(s.uid).meta,{vipSyncEnabled:true});
+      });
+      if(enable)s.vip=true;
     }
-    const publishButton=document.getElementById('vipPublish');
-    publishButton.onclick=async()=>{publishButton.disabled=true;try{
-      if(!auth.currentUser||auth.currentUser.isAnonymous||!dataRef)throw Error('请先登录管理员 Google 账号');
-      await queueWrite(()=>dbSdk.runTransaction(firestore,async tx=>{const snap=await tx.get(dataRef);if(!snap.exists())throw Error('未找到云端数据');tx.set(eventRef,cataloguePayload(snap.data()));tx.update(dataRef,{vipSyncEnabled:true});}));
-      localStorage.setItem('qimiao-vip-sync-'+auth.currentUser.uid,'yes');uiStatus('VIP 同步已启用，只发布 Big Bang 物料名称和可交换数');await refreshRequests();
-    }catch(e){uiStatus(e.message)}finally{publishButton.disabled=false}};
+    async function decideRequest(id,action){
+      const s=session;assertSession(s);if(!s.vip)throw Error('请先启用 VIP 同步');
+      const root=document.querySelector('main');const nav=document.querySelector('nav');
+      root.inert=true;nav.inert=true;connectButton.disabled=true;
+      try{
+        await enqueue(async()=>{
+          assertSession(s);
+          const raw=encode(window.getAppDb());
+          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料，请重新连接');
+          const reqRef=dbSdk.doc(requestsRef,id);
+          const reqSnap=await dbSdk.getDoc(reqRef);
+          if(!reqSnap.exists()||reqSnap.data().status!=='Pending')throw Error('申请已更改');
+          const req=reqSnap.data();
+          if(action==='Declined'){
+            await dbSdk.runTransaction(firestore,async tx=>{
+              const current=await tx.get(reqRef);
+              if(!current.exists()||current.data().status!=='Pending')throw Error('申请已更改');
+              tx.update(reqRef,{status:'Declined',updatedAt:dbSdk.serverTimestamp()});
+            });return;
+          }
+          const data=JSON.parse(raw);
+          const item=publicCatalogue(data).find(x=>x.id===req.stockId);
+          if(!item||!Number.isInteger(req.qty)||req.qty<1||item.available<req.qty)throw Error('可交换数量不足');
+          if(data.trades.some(t=>t.id==='vip-'+id))throw Error('申请已登记');
+          const stock=data.stocks.find(x=>String(x.id)===req.stockId);
+          data.trades.push({id:'vip-'+id,folderId:stock.folderId,person:req.ig,account:'@'+req.ig,igLink:'',phone:'',wechat:'',method:'场地互换',giveItems:[{stockId:stock.id,qty:req.qty}],receiveItems:[{name:req.offer,qty:1}],status:'已确认',date:'',note:'VIP website request · '+req.photo});
+          await writeSnapshot(s,encode(data),{reqRef,data,uid:req.vipUid});
+          window.setAppDb(data);localStorage.setItem(cacheKey,encode(window.getAppDb()));window.render();
+        });
+        await refreshRequests();uiStatus('申请已更新');
+      }finally{root.inert=false;nav.inert=false;connectButton.disabled=false;}
+    }
+    document.getElementById('vipPublish').onclick=async()=>{
+      const s=session;
+      try{assertSession(s);
+        await enqueue(async()=>{assertSession(s);const raw=encode(window.getAppDb());
+          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料，请重新连接');
+          await publishCatalogue(s,raw,true);
+        });uiStatus('VIP 库存已发布');await refreshRequests();
+      }catch(e){uiStatus(e.message);}
+    };
     document.getElementById('vipRefresh').onclick=()=>refreshRequests().catch(e=>uiStatus(e.message));
-
-
+    async function readRemote(uid){
+      const r=refs(uid);
+      return dbSdk.runTransaction(firestore,async tx=>{
+        const meta=await tx.get(r.meta);
+        if(meta.exists()){
+          const m=meta.data();
+          if(!Number.isInteger(m.count)||m.count<1||m.count>100||typeof m.revision!=='string')throw Error('无效的云端分块索引');
+          const docs=await Promise.all(Array.from({length:m.count},(_,i)=>tx.get(r.chunk(i))));
+          if(docs.some(d=>!d.exists()||d.data().revision!==m.revision||typeof d.data().text!=='string'))throw Error('云端分块不完整');
+          const raw=docs.map(d=>d.data().text).join('');
+          if(await hash(raw)!==m.hash)throw Error('云端数据校验失败');
+          const data=JSON.parse(raw);
+          if(!Array.isArray(data.stocks)||!Array.isArray(data.trades))throw Error('云端数据格式不正确');
+          return {data,revision:m.revision,vip:m.vipSyncEnabled===true};
+        }
+        const legacy=await tx.get(r.legacy);
+        const data=legacy.exists()?legacy.data():null;
+        if(data&&(!Array.isArray(data.stocks)||!Array.isArray(data.trades)))throw Error('旧版云端数据格式不正确');
+        return {data,revision:null};
+      });
+    }
+    async function writeSnapshot(s,raw,approval=null){
+      const parts=split(raw);
+      if(parts.length>100)throw Error('云端分块数量超限');
+      const digest=await hash(raw);
+      const revision=crypto.randomUUID();
+      const r=refs(s.uid);
+      await dbSdk.runTransaction(firestore,async tx=>{
+        const current=await tx.get(r.meta);
+        const old=current.exists()?current.data():null;
+        if((old?.revision||null)!==s.revision)throw Error('另一台设备已更新云端，请重新连接并核对资料');
+        if(old&&(!Number.isInteger(old.count)||old.count<1||old.count>100))throw Error('云端索引异常');
+        if(approval){
+          const req=await tx.get(approval.reqRef);
+          if(!old?.vipSyncEnabled||!req.exists()||req.data().status!=='Pending'||req.data().vipUid!==approval.uid)throw Error('申请已更改');
+          tx.set(eventRef,cataloguePayload(approval.data));
+          tx.update(approval.reqRef,{status:'Confirmed',updatedAt:dbSdk.serverTimestamp()});
+        }
+        for(let i=0;i<parts.length;i++)tx.set(r.chunk(i),{text:parts[i],revision});
+        for(let i=parts.length;i<(old?.count||0);i++)tx.delete(r.chunk(i));
+        tx.set(r.meta,{revision,count:parts.length,hash:digest,updatedAt:dbSdk.serverTimestamp(),vipSyncEnabled:old?.vipSyncEnabled===true});
+      });
+      s.revision=revision;
+      localStorage.setItem(markerKey(s.uid),digest);
+    }
     async function saveData(data) {
-      if (!dataRef) { status.textContent = '本机缓存已保存；登录 Google 账号后即可同步到其他设备。'; return; }
-      const snapshot=JSON.parse(JSON.stringify(data));
-      status.textContent='正在同步到 Firebase…';
-      await queueWrite(async()=>{
-        // Preserve existing private writes, even before VIP rules are installed.
-        await dbSdk.setDoc(dataRef,privatePayload(snapshot),{merge:true});
-        if(syncEnabled()){
-          try {
-            const batch=dbSdk.writeBatch(firestore);
-            batch.set(eventRef,cataloguePayload(snapshot));
-            for(const t of snapshot.trades.filter(t=>String(t.id).startsWith('vip-'))){
-              batch.update(dbSdk.doc(requestsRef,t.id.slice(4)),{status:requestStatus(t),updatedAt:dbSdk.serverTimestamp()});
-            }
-            await batch.commit();uiStatus('VIP 库存已同步');
-          } catch(e){uiStatus('私有资料已保存；VIP 同步失败：'+e.message);}
+      if(!session||loading){
+        status.textContent='本机缓存已保存；请连接 Google 账号完成同步。';
+        return;
+      }
+      const s=session,raw=encode(data);
+      const task=queue.catch(()=>{}).then(async ()=>{
+        if(session!==s||auth.currentUser?.uid!==s.uid)throw Error('账号或同步状态已变更');
+        status.textContent='正在同步到 Firebase…';
+        try{
+          await writeSnapshot(s,raw);
+          if(s.vip){try{
+            await publishCatalogue(s,raw);
+            uiStatus('VIP 库存已同步');
+          }catch(e){uiStatus('私人资料已保存；VIP 同步失败：'+e.message);}}
+          status.textContent='已同步到 Firebase（V2 分块）';
+        }catch(error){
+          if(session===s)session=null;
+          throw error;
         }
       });
-      status.textContent='已同步到 Firebase';
+      queue=task;
+      return task;
     }
-
     async function loadUserData(user) {
-      dataRef = dbSdk.doc(firestore, 'users', user.uid, 'appData', 'main');
-      const snapshot = await dbSdk.getDoc(dataRef);
-      if (snapshot.exists()) {
-        const remote = snapshot.data();
-        if(remote.vipSyncEnabled===true)localStorage.setItem('qimiao-vip-sync-'+user.uid,'yes');
-        else localStorage.removeItem('qimiao-vip-sync-'+user.uid);
-        if (Array.isArray(remote.stocks) && Array.isArray(remote.trades)) {
-          window.setAppDb({ stocks: remote.stocks, trades: remote.trades, orders: Array.isArray(remote.orders) ? remote.orders : [], folders: Array.isArray(remote.folders) ? remote.folders : [] });
-          localStorage.setItem('qimiao_swap_v1', JSON.stringify(window.getAppDb()));
+      if(loading)return;
+      loading=true;
+      session=null;
+      try{
+        await queue.catch(()=>{});
+        const remote=await readRemote(user.uid);
+        const local=window.getAppDb();
+        const localRaw=encode(local);
+        const remoteRaw=remote.data?encode(remote.data):null;
+        const localHash=await hash(localRaw);
+        const remoteHash=remoteRaw?await hash(remoteRaw):null;
+        const marker=localStorage.getItem(markerKey(user.uid));
+        let useLocal=!remote.data||localRaw===remoteRaw;
+        if(remote.data&&localRaw!==remoteRaw){
+          if(marker===localHash||(!marker&&empty(local)))useLocal=false;
+          else if(marker===remoteHash)useLocal=true;
+          else {
+            const localChoice=confirm('本机与云端资料不同。请确认已导出 JSON 备份。按「确定」将本机资料上传为新版云端数据；按「取消」将询问是否使用云端资料。');
+            if(localChoice)useLocal=true;
+            else if(confirm('确定使用云端资料替换本机？请确保已备份本机资料。'))useLocal=false;
+            else throw Error('已取消同步，保留本机资料');
+          }
         }
-      } else {
-        // First login for this account: upload this browser's current local data.
-        await saveData(window.getAppDb());
-      }
-      window.render();
+        if(encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
+        const s={uid:user.uid,revision:remote.revision,vip:remote.vip===true};
+        if(useLocal){
+          if(!remote.revision||localRaw!==remoteRaw)await writeSnapshot(s,localRaw);
+          else localStorage.setItem(markerKey(user.uid),localHash);
+        }else{
+          if(!remote.revision)await writeSnapshot(s,remoteRaw);
+          if(encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
+          window.setAppDb(remote.data);
+          localStorage.setItem(cacheKey,encode(window.getAppDb()));
+          localStorage.setItem(markerKey(user.uid),await hash(encode(window.getAppDb())));
+        }
+        if(useLocal&&encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
+        session=s;
+        window.render();
+        if(s.vip){try{await publishCatalogue(s,encode(window.getAppDb()));await refreshRequests();}catch(e){uiStatus('VIP 同步失败：'+e.message);}}
+      }finally{loading=false;}
     }
 
-    window.firebaseStore = { save: saveData };
+    window.firebaseStore = { save: async data => { try { await saveData(data); } catch (error) { console.error('V2 同步错误:', error); status.textContent = 'V2 同步失败：' + (error.code || error.message || '未知错误') + '；本机资料已保留。'; } } };
     window.connectGoogle = async function () {
       connectButton.disabled = true;
       status.textContent = '正在连接 Google 账号…';
       try {
         let user;
-        if (auth.currentUser?.isAnonymous) {
+        if(auth.currentUser && !auth.currentUser.isAnonymous){
+          user=auth.currentUser;
+        } else if (auth.currentUser?.isAnonymous) {
           try {
             const linked = await authSdk.linkWithPopup(auth.currentUser, googleProvider);
             user = linked.user;
@@ -137,7 +264,7 @@ if (!dataApiReady) {
           user = (await authSdk.signInWithPopup(auth, googleProvider)).user;
         }
         await loadUserData(user);
-        status.textContent = 'Google 账号已连接；其他设备请使用同一账号登录。';
+        status.textContent = '已同步到 Firebase（V2 分块）；Google 账号已连接。';
       } catch (error) {
         console.error('Google account connection failed:', error);
         status.textContent = error?.code === 'auth/popup-blocked'
@@ -156,7 +283,7 @@ if (!dataApiReady) {
       await loadUserData(user);
       status.textContent = user.isAnonymous
         ? '已连接 Firebase。登录 Google 账号即可在其他设备使用同一数据。'
-        : '已连接 Firebase 与 Google 账号';
+        : '已同步到 Firebase（V2 分块）；Google 账号已连接。';
     } else {
       status.textContent = '尚未登录 Google 账号；数据暂存在本机。登录后会同步到 Firebase。';
     }
