@@ -70,10 +70,64 @@ if (!dataApiReady) {
 
     function assertSession(s){if(!s||session!==s||loading||auth.currentUser?.uid!==s.uid)throw Error('请重新连接 Google 账号');}
     function enqueue(fn){const task=queue.catch(()=>{}).then(fn);queue=task;return task;}
+    const lookupRef=uid=>dbSdk.doc(eventRef,'lookup',uid);
+    const linkRef=uid=>dbSdk.doc(firestore,'users',uid,'appData','vip_lookup_links');
+    const validUid=u=>typeof u==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(u);
+    function lookupRows(data,ids){
+      const folder=data.folders.find(f=>f.id==='big-bang')||data.folders.find(f=>f.name.trim().toLowerCase()==='big bang');
+      if(!folder)return [];
+      return data.trades.filter(t=>t.folderId===folder.id&&ids.has(String(t.id))).map(t=>({
+        id:String(t.id),status:String(t.status||''),date:String(t.date||''),
+        give:(Array.isArray(t.giveItems)?t.giveItems:t.stockId?[{stockId:t.stockId,qty:t.qty}]:[]).map(i=>({name:String(data.stocks.find(s=>s.id===i.stockId)?.name||'已删除物料'),qty:Math.max(0,Math.floor(Number(i.qty)||0))})),
+        receive:(Array.isArray(t.receiveItems)?t.receiveItems:t.receive?[{name:t.receive,qty:t.receiveQty}]:[]).map(i=>({name:String(i.name||''),qty:Math.max(0,Math.floor(Number(i.qty)||0))}))
+      }));
+    }
+    function populateLookup(){
+      const select=document.getElementById('vipLookupTrade');const previous=select.value;select.replaceChildren();
+      const data=window.getAppDb();const folder=data.folders.find(f=>f.id==='big-bang')||data.folders.find(f=>f.name.trim().toLowerCase()==='big bang');
+      for(const t of data.trades.filter(t=>t.folderId===folder?.id)){
+        const o=document.createElement('option');o.value=String(t.id);o.textContent=String(t.account||t.person||'未填写')+' · '+lookupRows(data,new Set([String(t.id)]))[0].give.map(i=>i.name+' × '+i.qty).join('、')+' · '+t.status;select.append(o);
+      }
+      if([...select.options].some(o=>o.value===previous))select.value=previous;
+    }
+    async function syncLookup(s,raw,change=null){
+      const data=JSON.parse(raw),digest=await hash(raw);
+      await dbSdk.runTransaction(firestore,async tx=>{
+        const [meta,linksSnap]=await Promise.all([tx.get(refs(s.uid).meta),tx.get(linkRef(s.uid))]);
+        if(!meta.exists()||meta.data().revision!==s.revision||meta.data().hash!==digest||!meta.data().vipSyncEnabled)throw Error('云端资料已更新或未启用 VIP 同步');
+        if(!linksSnap.exists()&&!change)return;
+        const links=linksSnap.exists()?linksSnap.data().links:[], prior=linksSnap.exists()?linksSnap.data().uids:[];
+        if(!Array.isArray(links)||!Array.isArray(prior))throw Error('VIP 关联资料格式异常');
+        let next=links.filter(x=>validUid(x.uid)&&typeof x.tradeId==='string');
+        if(change){
+          if(!data.trades.some(t=>String(t.id)===change.tradeId))throw Error('未找到交换记录');
+          next=next.filter(x=>x.tradeId!==change.tradeId);
+          if(change.uid)next.push(change);
+        }
+        const uids=[...new Set([...prior.filter(validUid),...next.map(x=>x.uid)])];
+        if(uids.length>300||next.length>2000)throw Error('VIP 关联数量超限');
+        for(const uid of uids){
+          const ids=new Set(next.filter(x=>x.uid===uid).map(x=>x.tradeId));
+          tx.set(lookupRef(uid),{records:lookupRows(data,ids),updatedAt:dbSdk.serverTimestamp()});
+        }
+        if(change)tx.set(linkRef(s.uid),{links:next,uids});
+      });
+    }
+    document.getElementById('vipLookupLoad').onclick=()=>{try{assertSession(session);populateLookup();uiStatus('请选择已核实身份的交换记录');}catch(e){uiStatus(e.message)}};
+    for(const [id,revoke] of [['vipLookupLink',false],['vipLookupRevoke',true]])document.getElementById(id).onclick=async()=>{
+      const s=session;try{assertSession(s);if(!s.vip)throw Error('请先启用 VIP 同步');
+        const tradeId=document.getElementById('vipLookupTrade').value,uid=document.getElementById('vipLookupUid').value.trim();
+        if(!tradeId||(!revoke&&!validUid(uid)))throw Error('请选择记录并填写已核实的 Firebase UID');
+        if(!confirm(revoke?'确定解除选中记录的 VIP 关联？':'确定已核实 Google UID 与 IG 联系人身份，并允许该账号查看选中记录？'))return;
+        await enqueue(async()=>{assertSession(s);const raw=encode(window.getAppDb());if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料');await syncLookup(s,raw,{tradeId,uid:revoke?'':uid});});
+        uiStatus(revoke?'已解除 VIP 关联':'VIP 私人记录已关联');
+      }catch(e){uiStatus('私人查询设置失败：'+e.message)}
+    };
     async function publishCatalogue(s,raw,enable=false){
+      const digest=await hash(raw);
       await dbSdk.runTransaction(firestore,async tx=>{
         const meta=await tx.get(refs(s.uid).meta);
-        if(!meta.exists()||meta.data().revision!==s.revision)throw Error('云端资料已更新，请重新连接');
+        if(!meta.exists()||meta.data().revision!==s.revision||meta.data().hash!==digest)throw Error('云端资料已更新，请重新连接');
         if(!enable&&!meta.data().vipSyncEnabled)return;
         const data=JSON.parse(raw);
         const linked=data.trades.filter(t=>String(t.id).startsWith('vip-'));
@@ -88,6 +142,7 @@ if (!dataApiReady) {
         if(enable)tx.update(refs(s.uid).meta,{vipSyncEnabled:true});
       });
       if(enable)s.vip=true;
+      try{await syncLookup(s,raw);}catch(e){uiStatus('库存已同步；私人查询更新失败：'+e.message);}
     }
     async function decideRequest(id,action){
       const s=session;assertSession(s);if(!s.vip)throw Error('请先启用 VIP 同步');
@@ -158,7 +213,7 @@ if (!dataApiReady) {
       const digest=await hash(raw);
       const revision=crypto.randomUUID();
       const r=refs(s.uid);
-      await dbSdk.runTransaction(firestore,async tx=>{
+      const enabled=await dbSdk.runTransaction(firestore,async tx=>{
         const current=await tx.get(r.meta);
         const old=current.exists()?current.data():null;
         if((old?.revision||null)!==s.revision)throw Error('另一台设备已更新云端，请重新连接并核对资料');
@@ -172,7 +227,9 @@ if (!dataApiReady) {
         for(let i=0;i<parts.length;i++)tx.set(r.chunk(i),{text:parts[i],revision});
         for(let i=parts.length;i<(old?.count||0);i++)tx.delete(r.chunk(i));
         tx.set(r.meta,{revision,count:parts.length,hash:digest,updatedAt:dbSdk.serverTimestamp(),vipSyncEnabled:old?.vipSyncEnabled===true});
+        return old?.vipSyncEnabled===true;
       });
+      s.vip=enabled;
       s.revision=revision;
       localStorage.setItem(markerKey(s.uid),digest);
     }
@@ -239,7 +296,7 @@ if (!dataApiReady) {
         if(useLocal&&encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
         session=s;
         window.render();
-        if(s.vip){try{await publishCatalogue(s,encode(window.getAppDb()));await refreshRequests();}catch(e){uiStatus('VIP 同步失败：'+e.message);}}
+        if(s.vip){try{await publishCatalogue(s,useLocal?localRaw:remoteRaw);await refreshRequests();}catch(e){uiStatus('VIP 同步失败：'+e.message);}}
       }finally{loading=false;}
     }
 
