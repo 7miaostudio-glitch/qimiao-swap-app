@@ -3,12 +3,12 @@
 **Do not merge or deploy this branch until all checks pass.** Live app and original private Firestore document remain unchanged. The initial GitHub branch deliberately contains a non-working admin UID placeholder, so no one can activate public publishing accidentally.
 
 ## Design
-- Existing private source of truth: `users/{uid}/appData/main` (stocks, trades, orders, folders).
+- Existing private source of truth: `users/{uid}/appData/snapshot_v2` and `snapshot_v2_part_*` (checksummed chunked stocks, trades, orders, folders); legacy `main` is only a migration fallback.
 - Public event document: `publicEvents/bigbang-kl` contains only item ID, name, available stock, update timestamp. No contacts, photos, notes, or raw orders.
 - Each VIP request is an isolated document under the event's requests collection; VIP only reads their own requests. Google login identifies each VIP across devices.
 - Only Amanda's Firebase UID can publish stock or approve requests. Approval validates remaining stock in a transaction, records one existing-format trade, refreshes public inventory and updates request status. Pending requests do not reserve stock.
 - Existing private save is not blocked by failure of subsequent public sync. The dashboard shows errors. Use the publish button to retry.
-- Once enabled, subsequent saves refresh catalogue and linked request status. Deleted linked trade records are not automatically cancelled; use 已取消 instead of deleting. Other devices must reload before the first sync after activation. Existing app writes full document snapshots: do not edit on multiple admin devices simultaneously; concurrency hardening is required before broader use.
+- Once enabled, subsequent saves refresh catalogue and linked request status. Deleted linked trade records are not automatically cancelled; use 已取消 instead of deleting. Other devices must reload before the first sync after activation. V2 revision checks reject stale writes; devices must reconnect and resolve conflicting local edits. VIP approval atomically writes chunks, the public catalogue, and the request. Ordinary private writes run first; catalogue failures are shown separately. No production tests have been run for these changes.
 
 ## Manual Firebase setup (no connector required)
 1. Keep the JSON backup offline and verify restore using a separate test account/database or emulator; never restore onto production just to test.
@@ -26,4 +26,4 @@
 - Admin cancellation restores stock and shows Cancelled; mark completed shows Collected without double deducting.
 - Verify Google login on real Apps Script deployed URL, including Safari and Chrome.
 - Review security rules using emulator/test Firebase project. Only merge to main and apply production rules after tests, owner approval and backup.
-- Current code has syntax checks and pure stock-calculation tests only; live cloud tests are outstanding.
+- Current V2 integration has a JavaScript syntax check; prior pure stock-calculation tests passed. Emulator and live end-to-end tests are outstanding. Do not merge until the current main branch has been reconciled and tested.
