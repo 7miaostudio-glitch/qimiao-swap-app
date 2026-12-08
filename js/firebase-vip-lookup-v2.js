@@ -83,7 +83,7 @@ if (!dataApiReady) {
     const invitePanel=document.createElement('section');
     invitePanel.className='panel';
     invitePanel.innerHTML=`<h3>互换邀请码名单</h3>
-      <p>每人一个 10 位邀请码（5 位一组）和 4 位 PIN。PIN 只在创建后显示，请私下发给对应的人。</p>
+      <p>每人一个 VIP 编号、专属链接和随机 4 位 PIN。名单会保存在此处。PIN 只在创建后显示，请把链接和 PIN 私下发给对应的人。</p>
       <form><label>名字 / IG <input name="recipient" required maxlength="80"></label>
       <button class="btn" type="submit">生成邀请码</button></form>
       <button class="btn alt" type="button" data-refresh>刷新邀请码名单</button>
@@ -95,6 +95,20 @@ if (!dataApiReady) {
     const inviteStatus=invitePanel.querySelector('[data-invite-status]');
     const inviteOutput=invitePanel.querySelector('output');
     const formatInviteCode=code=>code.length===10?code.slice(0,5)+'-'+code.slice(5):code;
+    const inviteUrl=(number,secret)=>'https://script.google.com/macros/s/AKfycbxnFBqRI-3_jK4xg42i1gryAvI5cQzu1yrRNd46-RTay2iqZS4Ktqwt67yAnvBFm2Vf7w/exec#invite='+number+'.'+secret;
+    const inviteCounter=s=>dbSdk.doc(firestore,'users',s.uid,'appData','vip_invite_counter');
+    async function readInviteNumber(tx,s){
+      const snap=await tx.get(inviteCounter(s));
+      const previous=snap.exists()?snap.data().last:0;
+      if(!Number.isInteger(previous)||previous<0||previous>=99999)throw Error('VIP 编号不可用');
+      return previous+1;
+    }
+    function saveInvite(tx,s,uid,invite,sequence){
+      const number='VIP-'+String(sequence).padStart(5,'0');
+      tx.set(inviteCounter(s),{last:sequence});
+      tx.set(dbSdk.doc(inviteRef(s.uid),uid),{...invite,number});
+      return number;
+    }
     async function renderInvites(s,requests){
       const [snap,linksSnap]=await Promise.all([dbSdk.getDocs(inviteRef(s.uid)),dbSdk.getDoc(linkRef(s.uid))]);
       if(session!==s||auth.currentUser?.uid!==s.uid)return;
@@ -102,10 +116,10 @@ if (!dataApiReady) {
       list.replaceChildren();
       const statusNames={Pending:'待确认',Confirmed:'已确认',Declined:'已拒绝',Collected:'已领取',Cancelled:'已取消'};
       for(const d of snap.docs.sort((a,b)=>a.data().recipient.localeCompare(b.data().recipient))){
-        const {recipient,code}=d.data();
+        const {recipient,code,number}=d.data();
         const matching=requests.filter(r=>r.vipUid===d.id);
         const row=document.createElement('li');
-        row.textContent=recipient+' · '+formatInviteCode(code)+' · '+(matching.map(r=>r.stockName+' '+(statusNames[r.status]||r.status)).join('、')||'尚未申请')+' ';
+        row.textContent=recipient+' · '+(number||formatInviteCode(code))+' · '+(matching.map(r=>r.stockName+' '+(statusNames[r.status]||r.status)).join('、')||'尚未申请')+' ';
         const link=document.createElement('button');
         link.type='button';
         link.className='btn alt';
@@ -116,6 +130,17 @@ if (!dataApiReady) {
           lookupStatus('请选择 '+recipient+' 的互换记录，再确认关联。');
         };
         row.append(link);
+        if(number){
+          const copy=document.createElement('button');
+          copy.type='button';
+          copy.className='btn alt';
+          copy.textContent='复制专属链接';
+          copy.onclick=async()=>{
+            try{await navigator.clipboard.writeText(inviteUrl(number,code));inviteStatus.textContent=number+' 链接已复制';}
+            catch{inviteStatus.textContent='复制失败，请再试一次';}
+          };
+          row.append(copy);
+        }
         list.append(row);
       }
       if(snap.empty)list.textContent='暂无邀请码';
@@ -167,8 +192,7 @@ if (!dataApiReady) {
       try{
         assertSession(s);
         if(!s.vip)throw Error('请先启用 VIP 同步');
-        const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        const code=Array.from(crypto.getRandomValues(new Uint8Array(10)),byte=>alphabet[byte%alphabet.length]).join('');
+        const code=Array.from(crypto.getRandomValues(new Uint8Array(12)),byte=>byte.toString(16).padStart(2,'0')).join('').toUpperCase();
         const randomPin=new Uint16Array(1);
         do{crypto.getRandomValues(randomPin);}while(randomPin[0]>=60000);
         const pin=String(randomPin[0]%10000).padStart(4,'0');
@@ -177,17 +201,30 @@ if (!dataApiReady) {
         const result=await authSdk.createUserWithEmailAndPassword(helperAuth,code.toLowerCase()+'@qimiao.invalid',code+':'+pin);
         assertSession(s);
         const invite={recipient,code,createdAt:dbSdk.serverTimestamp()};
+        let number;
         if(tradeId){
-          await enqueue(async()=>{
+          number=await enqueue(async()=>{
             assertSession(s);
             const raw=encode(window.getAppDb());
             if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料，请重新连接');
-            await syncLookup(s,raw,{tradeId,uid:result.user.uid,invite});
+            return syncLookup(s,raw,{tradeId,uid:result.user.uid,invite});
           });
         }else{
-          await dbSdk.setDoc(dbSdk.doc(inviteRef(s.uid),result.user.uid),invite);
+          number=await dbSdk.runTransaction(firestore,async tx=>{
+            const sequence=await readInviteNumber(tx,s);
+            return saveInvite(tx,s,result.user.uid,invite,sequence);
+          });
         }
-        inviteOutput.textContent=recipient+' · 邀请码 '+formatInviteCode(code)+' · PIN '+pin;
+        inviteOutput.textContent=recipient+' · '+number+' · PIN '+pin;
+        const copy=document.createElement('button');
+        copy.type='button';
+        copy.className='btn alt';
+        copy.textContent='复制链接及 PIN';
+        copy.onclick=async()=>{
+          try{await navigator.clipboard.writeText(number+' · PIN '+pin+'\n'+inviteUrl(number,code));inviteStatus.textContent='已复制邀请资料';}
+          catch{inviteStatus.textContent='复制失败，请再试一次';}
+        };
+        inviteOutput.append(' ',copy);
         inviteStatus.textContent='邀请码已生成';
         inviteForm.reset();
         await refreshRequests();
@@ -227,7 +264,7 @@ if (!dataApiReady) {
     }
     async function syncLookup(s,raw,change=null){
       const data=JSON.parse(raw),digest=await hash(raw);
-      await dbSdk.runTransaction(firestore,async tx=>{
+      return dbSdk.runTransaction(firestore,async tx=>{
         const [meta,linksSnap]=await Promise.all([tx.get(refs(s.uid).meta),tx.get(linkRef(s.uid))]);
         if(!meta.exists()||meta.data().revision!==s.revision||meta.data().hash!==digest||!meta.data().vipSyncEnabled)throw Error('云端资料已更新或未启用 VIP 同步');
         if(!linksSnap.exists()&&!change)return;
@@ -242,12 +279,13 @@ if (!dataApiReady) {
         }
         const uids=[...new Set([...prior.filter(validUid),...next.map(x=>x.uid)])];
         if(uids.length>300||next.length>2000)throw Error('VIP 关联数量超限');
+        const sequence=change?.invite?await readInviteNumber(tx,s):null;
         for(const uid of uids){
           const ids=new Set(next.filter(x=>x.uid===uid).map(x=>x.tradeId));
           tx.set(lookupRef(uid),{records:lookupRows(data,ids),updatedAt:dbSdk.serverTimestamp()});
         }
         if(change)tx.set(linkRef(s.uid),{links:next,uids});
-        if(change?.invite)tx.set(dbSdk.doc(inviteRef(s.uid),change.uid),change.invite);
+        if(change?.invite)return saveInvite(tx,s,change.uid,change.invite,sequence);
       });
     }
     document.getElementById('vipLookupLoad').onclick=()=>{try{assertSession(session);populateLookup();uiStatus('请选择已核实身份的交换记录');}catch(e){uiStatus(e.message)}};
