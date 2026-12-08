@@ -52,7 +52,10 @@ if (!dataApiReady) {
     });
     const eventRef=dbSdk.doc(firestore,'publicEvents',EVENT);
     const requestsRef=dbSdk.collection(eventRef,'requests');
-    const cataloguePayload=data=>({items:publicCatalogue(data),updatedAt:dbSdk.serverTimestamp()});
+    const cataloguePayload=data=>({
+      items:publicCatalogue(data).map(({id,name,available})=>({id,name,inStock:available>0})),
+      updatedAt:dbSdk.serverTimestamp()
+    });
     function uiStatus(msg){document.getElementById('vipSyncStatus').textContent=msg;}
     function renderRequests(requests){
       const box=document.getElementById('vipRequests');box.replaceChildren();
