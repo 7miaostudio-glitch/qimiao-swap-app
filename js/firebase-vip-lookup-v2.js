@@ -83,7 +83,7 @@ if (!dataApiReady) {
     const invitePanel=document.createElement('section');
     invitePanel.className='panel';
     invitePanel.innerHTML=`<h3>互换邀请码名单</h3>
-      <p>每人一个邀请码和 4 位 PIN。PIN 只在创建后显示，请私下发给对应的人。</p>
+      <p>每人一个 10 位邀请码（5 位一组）和 4 位 PIN。PIN 只在创建后显示，请私下发给对应的人。</p>
       <form><label>名字 / IG <input name="recipient" required maxlength="80"></label>
       <button class="btn" type="submit">生成邀请码</button></form>
       <button class="btn alt" type="button" data-refresh>刷新邀请码名单</button>
