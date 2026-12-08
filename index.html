@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="theme-color" content="#231815">
     <title>QIMIAO STUDIO FREEBIES EXCHANGE</title>
-    <link rel="stylesheet" href="./styles.css?v=20261031-02">
+    <link rel="stylesheet" href="./styles.css?v=vip-code-tab">
     <link rel="icon" type="image/png" href="./assets/qimiao-exchange-icon.png?v=20261031-03">
 </head>
 
@@ -181,11 +181,6 @@
                 <div id="receivedList" class="reportGrid"></div>
             </div>
             <div class="panel">
-                <h2>VIP 网站同步</h2>
-                <p class="note">仅发布 Big Bang 物料名称和是否可申请。库存数量仅在管理员后台查看。</p>
-                <div class="row"><button class="btn" id="vipPublish" type="button">启用 / 发布库存</button><button class="btn alt" id="vipRefresh" type="button">刷新 VIP 申请</button></div>
-                <p id="vipSyncStatus" role="status"></p><div id="vipRequests"></div><h3>VIP 私人互换查询</h3><p class="note">先通过 IG 私讯核实对方身份和网站显示的 Google UID，再逐条关联旧记录。不会公开名单。</p><button class="btn alt" id="vipLookupLoad" type="button">加载 Big Bang 互换记录</button><label>选择互换记录<select id="vipLookupTrade"></select></label><label>已核实的 VIP Firebase UID<input id="vipLookupUid" autocomplete="off"></label><div class="row"><button class="btn" id="vipLookupLink" type="button">关联私人记录</button><button class="btn alt" id="vipLookupRevoke" type="button">解除关联</button></div><p id="vipLookupStatus" role="status"></p>
-            </div><div class="panel">
                 <h2>数据备份与恢复</h2>
                 <p class="note">数据会同步到 Firebase；本机也保留一份缓存。首次使用请配置 Firebase、启用 Google 登录并创建 Firestore。登录同一 Google 账号即可在各设备同步。照片与记录分块同步到 Firestore。</p>
                 <div class="row"><button class="btn" onclick="exportJSON()">⬇ 备份 JSON</button><button class="btn alt"
@@ -194,13 +189,21 @@
                 <hr><button class="btn danger" onclick="clearAll()">清空全部数据</button>
             </div>
         </section>
+        <section id="vipCode" class="hidden">
+            <div class="panel">
+                <h2>VIP CODE</h2>
+                <p class="note">仅发布 Big Bang 物料名称和是否可申请。库存数量仅在管理员后台查看。</p>
+                <div class="row"><button class="btn" id="vipPublish" type="button">启用 / 发布库存</button><button class="btn alt" id="vipRefresh" type="button">刷新 VIP 申请</button></div>
+                <p id="vipSyncStatus" role="status"></p><div id="vipRequests"></div><h3>VIP 私人互换查询</h3><p class="note">从互换名单生成邀请码并关联旧记录。已有 Google 登录的 VIP 也可以用已核实的 Firebase UID 关联。</p><button class="btn alt" id="vipLookupLoad" type="button">加载 Big Bang 互换记录</button><label>选择互换记录<select id="vipLookupTrade"></select></label><label>已核实的 VIP Firebase UID<input id="vipLookupUid" autocomplete="off"></label><div class="row"><button class="btn" id="vipLookupLink" type="button">关联私人记录</button><button class="btn alt" id="vipLookupRevoke" type="button">解除关联</button></div><p id="vipLookupStatus" role="status"></p>
+            </div>
+        </section>
     </main>
     <nav class="tabs">
         <div class="tabs-inner"><button class="tab active" data-tab="home"
                 onclick="go('home')"><span>🏠</span>首页</button><button class="tab" data-tab="stock"
                 onclick="go('stock')"><span>🎀</span>物料</button><button class="tab" data-tab="trades"
                 onclick="go('trades')"><span>💌</span>交换</button><button class="tab" data-tab="orders" onclick="go('orders')"><span>📥</span>订单</button><button class="tab" data-tab="query" onclick="go('query')"><span>🔎</span>查询</button><button class="tab" data-tab="mailing" onclick="go('mailing')"><span>📮</span>邮寄</button><button class="tab" data-tab="report"
-                onclick="go('report')"><span>📊</span>统计</button></div>
+                onclick="go('report')"><span>📊</span>统计</button><button class="tab" data-tab="vipCode" onclick="go('vipCode')"><span>🔑</span>VIP CODE</button></div>
     </nav>
     <script>
         const jsCacheTicks = `${Date.now()}0000`;
