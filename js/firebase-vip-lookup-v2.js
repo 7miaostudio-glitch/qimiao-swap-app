@@ -69,7 +69,88 @@ if (!dataApiReady) {
       }
       if(!requests.length)box.textContent='暂无 VIP 申请';
     }
-    async function refreshRequests(){if(!auth.currentUser||!session?.vip)return;const snap=await dbSdk.getDocs(requestsRef);renderRequests(snap.docs.map(d=>({...d.data(),id:d.id}))); }
+    async function refreshRequests(){
+      const s=session;
+      if(!auth.currentUser||!s?.vip)return;
+      const snap=await dbSdk.getDocs(requestsRef);
+      if(session!==s)return;
+      const requests=snap.docs.map(d=>({...d.data(),id:d.id}));
+      renderRequests(requests);
+      await renderInvites(s,requests);
+    }
+
+    const inviteRef=uid=>dbSdk.collection(firestore,'users',uid,'appData','vip_invites','entries');
+    const invitePanel=document.createElement('section');
+    invitePanel.className='panel';
+    invitePanel.innerHTML=`<h3>互换邀请码名单</h3>
+      <p>每人一个邀请码和 4 位 PIN。PIN 只在创建后显示，请私下发给对应的人。</p>
+      <form><label>名字 / IG <input name="recipient" required maxlength="80"></label>
+      <button class="btn" type="submit">生成邀请码</button></form>
+      <button class="btn alt" type="button" data-refresh>刷新邀请码名单</button>
+      <p role="status" data-invite-status></p>
+      <output aria-live="polite"></output>
+      <ul data-invite-list></ul>`;
+    document.getElementById('vipLookupLoad').before(invitePanel);
+    const inviteForm=invitePanel.querySelector('form');
+    const inviteStatus=invitePanel.querySelector('[data-invite-status]');
+    const inviteOutput=invitePanel.querySelector('output');
+    async function renderInvites(s,requests){
+      const snap=await dbSdk.getDocs(inviteRef(s.uid));
+      if(session!==s||auth.currentUser?.uid!==s.uid)return;
+      const list=invitePanel.querySelector('[data-invite-list]');
+      list.replaceChildren();
+      const statusNames={Pending:'待确认',Confirmed:'已确认',Declined:'已拒绝',Collected:'已领取',Cancelled:'已取消'};
+      for(const d of snap.docs.sort((a,b)=>a.data().recipient.localeCompare(b.data().recipient))){
+        const {recipient,code}=d.data();
+        const matching=requests.filter(r=>r.vipUid===d.id);
+        const row=document.createElement('li');
+        row.textContent=recipient+' · '+code+' · '+(matching.map(r=>r.stockName+' '+(statusNames[r.status]||r.status)).join('、')||'尚未申请')+' ';
+        const link=document.createElement('button');
+        link.type='button';
+        link.className='btn alt';
+        link.textContent='用于关联旧记录';
+        link.onclick=()=>{
+          populateLookup();
+          document.getElementById('vipLookupUid').value=d.id;
+          lookupStatus('请选择 '+recipient+' 的互换记录，再确认关联。');
+        };
+        row.append(link);
+        list.append(row);
+      }
+      if(snap.empty)list.textContent='暂无邀请码';
+    }
+    invitePanel.querySelector('[data-refresh]').onclick=()=>refreshRequests().catch(e=>inviteStatus.textContent=e.message);
+    inviteForm.onsubmit=async e=>{
+      e.preventDefault();
+      const s=session;
+      const recipient=inviteForm.elements.recipient.value.trim();
+      if(!recipient)return;
+      const submit=inviteForm.querySelector('button');
+      submit.disabled=true;
+      inviteOutput.textContent='';
+      let helperApp;
+      try{
+        assertSession(s);
+        if(!s.vip)throw Error('请先启用 VIP 同步');
+        const code=Array.from(crypto.getRandomValues(new Uint8Array(12)),byte=>byte.toString(16).padStart(2,'0')).join('').toUpperCase();
+        const randomPin=new Uint16Array(1);
+        do{crypto.getRandomValues(randomPin);}while(randomPin[0]>=60000);
+        const pin=String(randomPin[0]%10000).padStart(4,'0');
+        helperApp=appSdk.initializeApp(firebaseConfig,'exchange-invite');
+        const helperAuth=authSdk.initializeAuth(helperApp,{persistence:authSdk.inMemoryPersistence});
+        const result=await authSdk.createUserWithEmailAndPassword(helperAuth,code.toLowerCase()+'@qimiao.invalid',code+':'+pin);
+        assertSession(s);
+        await dbSdk.setDoc(dbSdk.doc(inviteRef(s.uid),result.user.uid),{recipient,code,createdAt:dbSdk.serverTimestamp()});
+        inviteOutput.textContent=recipient+' · 邀请码 '+code+' · PIN '+pin;
+        inviteStatus.textContent='邀请码已生成';
+        inviteForm.reset();
+        await refreshRequests();
+      }catch(error){inviteStatus.textContent='邀请码操作失败：'+error.message;}
+      finally{
+        try{if(helperApp)await appSdk.deleteApp(helperApp);}
+        finally{submit.disabled=false;}
+      }
+    };
 
     function assertSession(s){if(!s||session!==s||loading||auth.currentUser?.uid!==s.uid)throw Error('请重新连接 Google 账号');}
     function enqueue(fn){const task=queue.catch(()=>{}).then(fn);queue=task;return task;}
@@ -122,7 +203,7 @@ if (!dataApiReady) {
       const s=session;try{assertSession(s);if(!s.vip)throw Error('请先启用 VIP 同步');
         const tradeId=document.getElementById('vipLookupTrade').value,uid=document.getElementById('vipLookupUid').value.trim();
         if(!tradeId||(!revoke&&!validUid(uid)))throw Error('请选择记录并填写已核实的 Firebase UID');
-        if(!confirm(revoke?'确定解除选中记录的 VIP 关联？':'确定已核实 Google UID 与 IG 联系人身份，并允许该账号查看选中记录？'))return;
+        if(!confirm(revoke?'确定解除选中记录的 VIP 关联？':'确定此账号属于这位互换对象，并允许对方查看选中记录？'))return;
         await enqueue(async()=>{assertSession(s);const raw=encode(window.getAppDb());if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料');await syncLookup(s,raw,{tradeId,uid:revoke?'':uid});});
         lookupStatus(revoke?'已解除 VIP 关联':'VIP 私人记录已关联');
       }catch(e){lookupStatus('私人查询设置失败：'+e.message)}
