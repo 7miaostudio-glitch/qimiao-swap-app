@@ -352,7 +352,8 @@
         }
 
         .tab {
-            width: calc(14.2857% - 6px);
+            flex: 1 1 0;
+            min-width: 0;
             margin: 3px;
             border: 0;
             background: none;
