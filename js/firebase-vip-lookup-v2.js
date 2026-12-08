@@ -94,6 +94,7 @@ if (!dataApiReady) {
     const inviteForm=invitePanel.querySelector('form');
     const inviteStatus=invitePanel.querySelector('[data-invite-status]');
     const inviteOutput=invitePanel.querySelector('output');
+    const formatInviteCode=code=>code.length===10?code.slice(0,5)+'-'+code.slice(5):code;
     async function renderInvites(s,requests){
       const [snap,linksSnap]=await Promise.all([dbSdk.getDocs(inviteRef(s.uid)),dbSdk.getDoc(linkRef(s.uid))]);
       if(session!==s||auth.currentUser?.uid!==s.uid)return;
@@ -104,7 +105,7 @@ if (!dataApiReady) {
         const {recipient,code}=d.data();
         const matching=requests.filter(r=>r.vipUid===d.id);
         const row=document.createElement('li');
-        row.textContent=recipient+' · '+code+' · '+(matching.map(r=>r.stockName+' '+(statusNames[r.status]||r.status)).join('、')||'尚未申请')+' ';
+        row.textContent=recipient+' · '+formatInviteCode(code)+' · '+(matching.map(r=>r.stockName+' '+(statusNames[r.status]||r.status)).join('、')||'尚未申请')+' ';
         const link=document.createElement('button');
         link.type='button';
         link.className='btn alt';
@@ -166,7 +167,8 @@ if (!dataApiReady) {
       try{
         assertSession(s);
         if(!s.vip)throw Error('请先启用 VIP 同步');
-        const code=Array.from(crypto.getRandomValues(new Uint8Array(12)),byte=>byte.toString(16).padStart(2,'0')).join('').toUpperCase();
+        const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const code=Array.from(crypto.getRandomValues(new Uint8Array(10)),byte=>alphabet[byte%alphabet.length]).join('');
         const randomPin=new Uint16Array(1);
         do{crypto.getRandomValues(randomPin);}while(randomPin[0]>=60000);
         const pin=String(randomPin[0]%10000).padStart(4,'0');
@@ -185,7 +187,7 @@ if (!dataApiReady) {
         }else{
           await dbSdk.setDoc(dbSdk.doc(inviteRef(s.uid),result.user.uid),invite);
         }
-        inviteOutput.textContent=recipient+' · 邀请码 '+code+' · PIN '+pin;
+        inviteOutput.textContent=recipient+' · 邀请码 '+formatInviteCode(code)+' · PIN '+pin;
         inviteStatus.textContent='邀请码已生成';
         inviteForm.reset();
         await refreshRequests();
