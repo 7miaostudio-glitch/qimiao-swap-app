@@ -89,13 +89,13 @@ if (!dataApiReady) {
       <button class="btn alt" type="button" data-refresh>刷新邀请码名单</button>
       <p role="status" data-invite-status></p>
       <output aria-live="polite"></output>
-      <ul data-invite-list></ul>`;
+      <ul data-invite-list></ul><details><summary data-roster-summary>Big Bang 互换同步名单</summary><ul data-existing-roster></ul></details>`;
     document.getElementById('vipLookupLoad').before(invitePanel);
     const inviteForm=invitePanel.querySelector('form');
     const inviteStatus=invitePanel.querySelector('[data-invite-status]');
     const inviteOutput=invitePanel.querySelector('output');
     async function renderInvites(s,requests){
-      const snap=await dbSdk.getDocs(inviteRef(s.uid));
+      const [snap,linksSnap]=await Promise.all([dbSdk.getDocs(inviteRef(s.uid)),dbSdk.getDoc(linkRef(s.uid))]);
       if(session!==s||auth.currentUser?.uid!==s.uid)return;
       const list=invitePanel.querySelector('[data-invite-list]');
       list.replaceChildren();
@@ -118,13 +118,47 @@ if (!dataApiReady) {
         list.append(row);
       }
       if(snap.empty)list.textContent='暂无邀请码';
+      const links=new Set((linksSnap.data()?.links||[]).map(link=>link.tradeId));
+      const requestIds=new Set(requests.map(request=>'vip-'+request.id));
+      const roster=invitePanel.querySelector('[data-existing-roster]');
+      roster.replaceChildren();
+      let linkedCount=0;
+      const trades=bigBangTrades(window.getAppDb());
+      for(const trade of trades){
+        const tradeId=String(trade.id);
+        const linked=links.has(tradeId)||requestIds.has(tradeId);
+        if(linked)linkedCount++;
+        const row=document.createElement('li');
+        const recipient=String(trade.person||trade.account||'未填写');
+        const account=trade.account&&trade.account!==recipient?' · '+trade.account:'';
+        row.textContent=recipient+account+' · '+trade.status+' · '+(linked?'已关联':'待关联')+' ';
+        if(!linked){
+          const issue=document.createElement('button');
+          issue.type='button';
+          issue.className='btn alt';
+          issue.textContent='生成并关联邀请码';
+          issue.onclick=()=>{
+            if(inviteForm.querySelector('button').disabled)return;
+            inviteForm.elements.recipient.value=recipient.slice(0,80);
+            inviteForm.dataset.tradeId=tradeId;
+            inviteForm.requestSubmit();
+          };
+          row.append(issue);
+        }
+        roster.append(row);
+      }
+      invitePanel.querySelector('[data-roster-summary]').textContent=
+        'Big Bang 互换同步名单 · '+trades.length+' 条 · '+linkedCount+' 条已关联';
     }
     invitePanel.querySelector('[data-refresh]').onclick=()=>refreshRequests().catch(e=>inviteStatus.textContent=e.message);
     inviteForm.onsubmit=async e=>{
       e.preventDefault();
       const s=session;
       const recipient=inviteForm.elements.recipient.value.trim();
+      const tradeId=inviteForm.dataset.tradeId;
+      delete inviteForm.dataset.tradeId;
       if(!recipient)return;
+      if(tradeId&&!confirm('为 '+recipient+' 生成邀请码并关联这条互换记录？'))return;
       const submit=inviteForm.querySelector('button');
       submit.disabled=true;
       inviteOutput.textContent='';
@@ -140,7 +174,17 @@ if (!dataApiReady) {
         const helperAuth=authSdk.initializeAuth(helperApp,{persistence:authSdk.inMemoryPersistence});
         const result=await authSdk.createUserWithEmailAndPassword(helperAuth,code.toLowerCase()+'@qimiao.invalid',code+':'+pin);
         assertSession(s);
-        await dbSdk.setDoc(dbSdk.doc(inviteRef(s.uid),result.user.uid),{recipient,code,createdAt:dbSdk.serverTimestamp()});
+        const invite={recipient,code,createdAt:dbSdk.serverTimestamp()};
+        if(tradeId){
+          await enqueue(async()=>{
+            assertSession(s);
+            const raw=encode(window.getAppDb());
+            if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料，请重新连接');
+            await syncLookup(s,raw,{tradeId,uid:result.user.uid,invite});
+          });
+        }else{
+          await dbSdk.setDoc(dbSdk.doc(inviteRef(s.uid),result.user.uid),invite);
+        }
         inviteOutput.textContent=recipient+' · 邀请码 '+code+' · PIN '+pin;
         inviteStatus.textContent='邀请码已生成';
         inviteForm.reset();
@@ -167,6 +211,10 @@ if (!dataApiReady) {
         receive:(Array.isArray(t.receiveItems)?t.receiveItems:t.receive?[{name:t.receive,qty:t.receiveQty}]:[]).map(i=>({name:String(i.name||''),qty:Math.max(0,Math.floor(Number(i.qty)||0))}))
       }));
     }
+    function bigBangTrades(data){
+      const folder=data.folders.find(f=>f.id==='big-bang')||data.folders.find(f=>f.name.trim().toLowerCase()==='big bang');
+      return folder?data.trades.filter(t=>t.folderId===folder.id):[];
+    }
     function populateLookup(){
       const select=document.getElementById('vipLookupTrade');const previous=select.value;select.replaceChildren();
       const data=window.getAppDb();const folder=data.folders.find(f=>f.id==='big-bang')||data.folders.find(f=>f.name.trim().toLowerCase()==='big bang');
@@ -185,9 +233,10 @@ if (!dataApiReady) {
         if(!Array.isArray(links)||!Array.isArray(prior))throw Error('VIP 关联资料格式异常');
         let next=links.filter(x=>validUid(x.uid)&&typeof x.tradeId==='string');
         if(change){
-          if(!data.trades.some(t=>String(t.id)===change.tradeId))throw Error('未找到交换记录');
+          if(!bigBangTrades(data).some(t=>String(t.id)===change.tradeId))throw Error('未找到交换记录');
+          if(change.invite&&(change.tradeId.startsWith('vip-')||next.some(x=>x.tradeId===change.tradeId)))throw Error('这条记录已经关联账号，请刷新名单');
           next=next.filter(x=>x.tradeId!==change.tradeId);
-          if(change.uid)next.push(change);
+          if(change.uid)next.push({tradeId:change.tradeId,uid:change.uid});
         }
         const uids=[...new Set([...prior.filter(validUid),...next.map(x=>x.uid)])];
         if(uids.length>300||next.length>2000)throw Error('VIP 关联数量超限');
@@ -196,6 +245,7 @@ if (!dataApiReady) {
           tx.set(lookupRef(uid),{records:lookupRows(data,ids),updatedAt:dbSdk.serverTimestamp()});
         }
         if(change)tx.set(linkRef(s.uid),{links:next,uids});
+        if(change?.invite)tx.set(dbSdk.doc(inviteRef(s.uid),change.uid),change.invite);
       });
     }
     document.getElementById('vipLookupLoad').onclick=()=>{try{assertSession(session);populateLookup();uiStatus('请选择已核实身份的交换记录');}catch(e){uiStatus(e.message)}};
@@ -206,6 +256,7 @@ if (!dataApiReady) {
         if(!confirm(revoke?'确定解除选中记录的 VIP 关联？':'确定此账号属于这位互换对象，并允许对方查看选中记录？'))return;
         await enqueue(async()=>{assertSession(s);const raw=encode(window.getAppDb());if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料');await syncLookup(s,raw,{tradeId,uid:revoke?'':uid});});
         lookupStatus(revoke?'已解除 VIP 关联':'VIP 私人记录已关联');
+        await refreshRequests();
       }catch(e){lookupStatus('私人查询设置失败：'+e.message)}
     };
     async function publishCatalogue(s,raw,enable=false){
@@ -331,7 +382,8 @@ if (!dataApiReady) {
           await writeSnapshot(s,raw);
           if(s.vip){try{
             await publishCatalogue(s,raw);
-            uiStatus('VIP 库存已同步');
+            await refreshRequests();
+            uiStatus('VIP 库存及互换名单已同步');
           }catch(e){uiStatus('私人资料已保存；VIP 同步失败：'+e.message);}}
           status.textContent='已同步到 Firebase（V2 分块）';
         }catch(error){
