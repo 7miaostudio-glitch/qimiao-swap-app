@@ -83,12 +83,35 @@ if (!dataApiReady) {
     const invitePanel=document.createElement('section');
     invitePanel.className='panel';
     invitePanel.innerHTML=`<h3 data-roster-summary>Big Bang 互换名单</h3>
-      <p>为已登记的互换对象设置随机 4 位 PIN，再私发专属链接。</p>
-      <p role="status" data-invite-status></p><output data-guest-login></output>
+      <p>找到对方 → 生成 4 位 PIN → 复制链接和 PIN，再私发给对方。</p>
+      <p role="status" data-invite-status></p>
       <ul data-existing-roster></ul>
       <details><summary>已设置的登录</summary><ul data-invite-list></ul></details>`;
     document.querySelector('#vipCode h2').after(invitePanel);
     const inviteStatus=invitePanel.querySelector('[data-invite-status]');
+    const freshPins=new Map();
+    function showGuestAccess(actions,recipient,code,pin){
+      actions.replaceChildren();
+      const status=document.createElement('span');
+      status.setAttribute('role','status');
+      if(pin){
+        const visiblePin=document.createElement('strong');
+        visiblePin.textContent='PIN '+pin;
+        actions.append(visiblePin,' ');
+      }
+      const copy=document.createElement('button');
+      copy.type='button';
+      copy.className='btn alt';
+      copy.textContent=pin?'复制链接和 PIN':'复制登录链接';
+      copy.onclick=async()=>{
+        const url=inviteUrl(recipient,code);
+        try{
+          await navigator.clipboard.writeText(pin?recipient+' · PIN '+pin+'\n'+url:url);
+          status.textContent=pin?' 已复制链接和 PIN':' 已复制登录链接';
+        }catch{status.textContent=' 复制失败，请重试';}
+      };
+      actions.append(copy,status);
+    }
     const formatInviteCode=code=>code.length===10?code.slice(0,5)+'-'+code.slice(5):code;
     const inviteUrl=(name,secret)=>'https://script.google.com/macros/s/AKfycbxnFBqRI-3_jK4xg42i1gryAvI5cQzu1yrRNd46-RTay2iqZS4Ktqwt67yAnvBFm2Vf7w/exec#guest='+encodeURIComponent(name)+'.'+secret;
     async function renderInvites(s,requests){
@@ -126,42 +149,53 @@ if (!dataApiReady) {
         list.append(row);
       }
       if(snap.empty)list.textContent='暂无邀请码';
-      const links=new Set((linksSnap.data()?.links||[]).map(link=>link.tradeId));
-      const requestIds=new Set(requests.map(request=>'vip-'+request.id));
+      const links=new Map((linksSnap.data()?.links||[]).map(link=>[link.tradeId,link.uid]));
+      const requestOwners=new Map(requests.map(request=>['vip-'+request.id,request.vipUid]));
+      const invites=new Map(snap.docs.map(doc=>[doc.id,doc.data()]));
       const roster=invitePanel.querySelector('[data-existing-roster]');
       roster.replaceChildren();
       let linkedCount=0;
       const trades=bigBangTrades(window.getAppDb());
       for(const trade of trades){
         const tradeId=String(trade.id);
-        const linked=links.has(tradeId)||requestIds.has(tradeId);
-        if(linked)linkedCount++;
+        const uid=links.get(tradeId)||requestOwners.get(tradeId);
+        const invite=invites.get(uid);
+        if(uid)linkedCount++;
         const row=document.createElement('li');
         const recipient=String(trade.person||trade.account||'未填写');
         const account=trade.account&&trade.account!==recipient?' · '+trade.account:'';
-        row.textContent=recipient+account+' · '+trade.status+' · '+(linked?'已关联':'待关联')+' ';
-        if(!linked){
+        row.textContent=recipient+account+' · '+trade.status+' ';
+        const actions=document.createElement('span');
+        if(invite&&(invite.kind==='name'||invite.number)){
+          showGuestAccess(actions,invite.recipient,invite.code,freshPins.get(uid));
+        }else if(uid){
+          actions.textContent='已关联';
+        }else{
           const pinButton=document.createElement('button');
           pinButton.type='button';
           pinButton.className='btn alt';
-          pinButton.textContent='设置登录 PIN';
-          pinButton.onclick=()=>setupGuestLogin(tradeId,recipient,pinButton);
-          row.append(pinButton);
+          pinButton.textContent='生成 4 位 PIN';
+          pinButton.setAttribute('aria-label','为 '+recipient+' 生成 4 位 PIN');
+          pinButton.onclick=()=>setupGuestLogin(tradeId,recipient,pinButton,actions);
+          actions.append(pinButton);
         }
+        row.append(actions);
         roster.append(row);
       }
       invitePanel.querySelector('[data-roster-summary]').textContent=
         'Big Bang 互换同步名单 · '+trades.length+' 条 · '+linkedCount+' 条已关联';
     }
     let settingGuestLogin=false;
-    async function setupGuestLogin(tradeId,recipient,button){
-      if(settingGuestLogin||!confirm('为 '+recipient+' 设置登录 PIN，并关联这条互换记录？'))return;
+    async function setupGuestLogin(tradeId,recipient,button,actions){
+      if(settingGuestLogin)return;
       const s=session;
-      const output=invitePanel.querySelector('[data-guest-login]');
       let helper;
       settingGuestLogin=true;
       button.disabled=true;
-      output.replaceChildren();
+      const inlineStatus=document.createElement('span');
+      inlineStatus.setAttribute('role','status');
+      inlineStatus.textContent=' 正在生成…';
+      actions.append(inlineStatus);
       try{
         assertSession(s);
         if(!s.vip||recipient.length>120)throw Error('请确认 VIP 同步已启用，名字最多 120 个字');
@@ -181,19 +215,11 @@ if (!dataApiReady) {
           const invite={recipient,code,kind:'name',createdAt:dbSdk.serverTimestamp()};
           await syncLookup(s,raw,{tradeId,uid:result.user.uid,invite});
         });
-        const copy=document.createElement('button');
-        copy.type='button';
-        copy.className='btn alt';
-        copy.textContent='复制专属链接及 PIN';
-        copy.onclick=async()=>{
-          try{await navigator.clipboard.writeText(recipient+' · PIN '+pin+'\n'+inviteUrl(recipient,code));inviteStatus.textContent='已复制登录资料';}
-          catch{inviteStatus.textContent='复制失败，请再试一次';}
-        };
-        output.append(recipient+' · PIN '+pin+' ',copy);
-        inviteStatus.textContent='已设置登录，PIN 仅在本次显示。';
-        await refreshRequests();
+        freshPins.set(result.user.uid,pin);
+        showGuestAccess(actions,recipient,code,pin);
+        await refreshRequests().catch(()=>{inviteStatus.textContent='登录已设置，名单刷新失败。';});
       }catch(error){
-        inviteStatus.textContent='设置失败：'+error.message;
+        inlineStatus.textContent=' 生成失败：'+error.message;
       }finally{
         try{if(helper)await appSdk.deleteApp(helper);}
         finally{settingGuestLogin=false;button.disabled=false;}
@@ -401,6 +427,7 @@ if (!dataApiReady) {
       if(loading)return;
       loading=true;
       session=null;
+      freshPins.clear();
       try{
         await queue.catch(()=>{});
         const remote=await readRemote(user.uid);
