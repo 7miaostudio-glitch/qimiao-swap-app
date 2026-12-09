@@ -138,6 +138,21 @@ if (!dataApiReady) {
     function submissionIncluded(existing,submitted){
       return receivedSignature(existing)===receivedSignature(mergeReceivedItems(existing,submitted));
     }
+    function canonicalReceivedSignature(items){
+      return JSON.stringify(mergeReceivedItems([],items).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0).map(i=>[i.name,i.qty]));
+    }
+    function groupReceivedSubmissions(entries,owner){
+      const groups=new Map();
+      for(const entry of entries){
+        if(!groups.has(entry.timestamp))groups.set(entry.timestamp,[]);
+        groups.get(entry.timestamp).push(entry);
+      }
+      return Array.from(groups,([timestamp,group])=>{
+        const valid=group.map(entry=>({entry,items:parseReceivedSubmission(entry.submission)}));
+        const reason=!timestamp?'缺少提交时间':!owner?'未关联 VIP 登录账号':valid.some(v=>!isSubmissionOwner(v.entry.submission,owner))?'无法核实提交者与原记录的账号关联':valid.some(v=>!v.items)?'物料名称或数量格式不符':new Set(valid.map(v=>canonicalReceivedSignature(v.items))).size>1?'同一提交时间的物料内容不同':'';
+        return {timestamp,group,reason,entry:valid[0].entry,items:valid[0].items};
+      }).sort((a,b)=>a.timestamp-b.timestamp);
+    }
     let applyingIntake=false;
     async function applyReceivedSubmission(docId,tradeId,shownItems,button){
       if(applyingIntake)return;
@@ -168,6 +183,7 @@ if (!dataApiReady) {
           trade.receiveItems=mergeReceivedItems(tradeReceived(trade),items);
           trade.receivedWebsiteSubmissionId=docId;
           trade.receivedWebsiteAt=submittedAt;
+          trade.receivedWebsiteSignature=canonicalReceivedSignature(items);
           const nextRaw=encode(data);
           await writeSnapshot(s,nextRaw);
           window.setAppDb(data);
@@ -267,20 +283,21 @@ if (!dataApiReady) {
           const reviewReasons=new Map();
           for(const [tradeId,entries] of pending){
             const trade=trades.get(tradeId),owner=owners.get(tradeId);
-            entries.sort((a,b)=>a.timestamp-b.timestamp||a.doc.id.localeCompare(b.doc.id));
+            const groups=groupReceivedSubmissions(entries,owner);
             let changed=false;
-            for(let i=0;i<entries.length;i++){
-              const entry=entries[i],items=parseReceivedSubmission(entry.submission);
-              const ambiguous=(i>0&&entries[i-1].timestamp===entry.timestamp)||(i+1<entries.length&&entries[i+1].timestamp===entry.timestamp);
-              const reason=ambiguous?'提交时间重复':!entry.timestamp?'缺少提交时间':!owner?'未关联 VIP 登录账号':!isSubmissionOwner(entry.submission,owner)?'无法核实提交者与原记录的账号关联':!items?'物料名称或数量格式不符':'';
-              if(reason){
-                for(const remaining of entries.slice(i))reviewReasons.set(remaining.doc.id,reason);
-                review+=entries.length-i;
+            for(let i=0;i<groups.length;i++){
+              const group=groups[i];
+              if(group.reason){
+                for(const remaining of groups.slice(i))for(const entry of remaining.group){
+                  reviewReasons.set(entry.doc.id,group.reason);
+                  review++;
+                }
                 break;
               }
-              trade.receiveItems=mergeReceivedItems(tradeReceived(trade),items);
-              trade.receivedWebsiteSubmissionId=entry.doc.id;
-              trade.receivedWebsiteAt=entry.timestamp;
+              trade.receiveItems=mergeReceivedItems(tradeReceived(trade),group.items);
+              trade.receivedWebsiteSubmissionId=group.entry.doc.id;
+              trade.receivedWebsiteAt=group.timestamp;
+              trade.receivedWebsiteSignature=canonicalReceivedSignature(group.items);
               changed=true;
             }
             if(changed)updated++;
@@ -378,7 +395,10 @@ if (!dataApiReady) {
           const syncCell=row.insertCell();
           const received=parseReceivedSubmission(submission);
           if(returning&&record&&received&&!['已取消','已完成'].includes(record.status)){
-            if(record.receivedWebsiteSubmissionId===doc.id&&submissionIncluded(tradeReceived(record),received)){
+            const sameSubmission=record.receivedWebsiteSubmissionId===doc.id;
+            const sameDuplicate=!!record.receivedWebsiteAt&&record.receivedWebsiteAt===submissionTime(submission)&&!!record.receivedWebsiteSignature&&record.receivedWebsiteSignature===canonicalReceivedSignature(received);
+            const reason=autoReceivedReviewReasons.get(doc.id);
+            if(!reason&&(sameSubmission||sameDuplicate)&&submissionIncluded(tradeReceived(record),received)){
               syncCell.textContent='已同步 ✓';
             }else{
               const sync=document.createElement('button');
@@ -386,7 +406,6 @@ if (!dataApiReady) {
               sync.textContent='同步收到物料';
               sync.onclick=()=>applyReceivedSubmission(doc.id,String(record.id),received,sync);
               syncCell.append(sync);
-              const reason=autoReceivedReviewReasons.get(doc.id);
               if(reason){const detail=document.createElement('small');detail.style.display='block';detail.textContent='自动同步待核对：'+reason;syncCell.append(detail);}
             }
           }else syncCell.textContent=returning?'待核对／记录已结束':'待建立互换记录';
