@@ -87,8 +87,7 @@ if (!dataApiReady) {
       <p role="status" data-invite-status></p>
       <label>找互换对象<input type="search" data-guest-search placeholder="输入名字、IG 或号码"></label>
       <p data-no-guests hidden>找不到符合的互换记录。</p>
-      <ul data-existing-roster></ul>
-      <details><summary>旧登录资料</summary><ul data-invite-list></ul></details>`;
+      <ul data-existing-roster></ul>`;
     document.querySelector('#vipCode h2').after(invitePanel);
     const inviteStatus=invitePanel.querySelector('[data-invite-status]');
     const freshPins=new Map();
@@ -131,42 +130,6 @@ if (!dataApiReady) {
     async function renderInvites(s,requests){
       const [snap,linksSnap]=await Promise.all([dbSdk.getDocs(inviteRef(s.uid)),dbSdk.getDoc(linkRef(s.uid))]);
       if(session!==s||auth.currentUser?.uid!==s.uid)return;
-      const list=invitePanel.querySelector('[data-invite-list]');
-      list.replaceChildren();
-      const statusNames={Pending:'待确认',Confirmed:'已确认',Declined:'已拒绝',Collected:'已领取',Cancelled:'已取消'};
-      for(const d of snap.docs.sort((a,b)=>a.data().recipient.localeCompare(b.data().recipient))){
-        const {recipient,code,number,kind}=d.data();
-        const matching=requests.filter(r=>r.vipUid===d.id);
-        const row=document.createElement('li');
-        row.textContent=recipient+' · '+(kind==='name'?'名字 + PIN':number||formatInviteCode(code))+' · '+(matching.map(r=>r.stockName+' '+(statusNames[r.status]||r.status)).join('、')||'尚未申请')+' ';
-        const link=document.createElement('button');
-        link.type='button';
-        link.className='btn alt';
-        link.textContent='用于关联旧记录';
-        link.onclick=()=>{
-          populateLookup();
-          const uidInput=document.getElementById('vipLookupUid');
-          uidInput.value=d.id;
-          const oldLogin=uidInput.closest('details');
-          if(oldLogin)oldLogin.open=true;
-          document.getElementById('vipLookupTrade').focus();
-          lookupStatus('请选择 '+recipient+' 的互换记录，再确认关联。');
-        };
-        row.append(link);
-        if(kind==='name'||number){
-          const copy=document.createElement('button');
-          copy.type='button';
-          copy.className='btn alt';
-          copy.textContent='复制专属链接';
-          copy.onclick=async()=>{
-            try{await navigator.clipboard.writeText(inviteUrl(recipient,code));inviteStatus.textContent=recipient+' 链接已复制';}
-            catch{inviteStatus.textContent='复制失败，请再试一次';}
-          };
-          row.append(copy);
-        }
-        list.append(row);
-      }
-      if(snap.empty)list.textContent='暂无邀请码';
       const links=new Map((linksSnap.data()?.links||[]).map(link=>[link.tradeId,link.uid]));
       const requestOwners=new Map(requests.map(request=>['vip-'+request.id,request.vipUid]));
       const invites=new Map(snap.docs.map(doc=>[doc.id,doc.data()]));
