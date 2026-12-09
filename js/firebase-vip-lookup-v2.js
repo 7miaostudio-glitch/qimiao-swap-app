@@ -87,12 +87,7 @@ if (!dataApiReady) {
       </select></label>
       <button class="btn alt" type="button" data-intake-reload>刷新名单</button><p class="note">旧用户补交的物料会自动合并到原互换记录的「我收到的物料」，保留旧物料，更新相同名称的数量。无法核对归属或格式的提交保留手动核对，不修改送出物料、库存或互换状态。照片留在 BIGBANG 网站，不复制到原互换记录，也不会阻碍物料同步。</p>
       <p data-intake-message role="status"></p>
-      <div style="overflow-x:auto">
-        <table aria-label="网站互换汇总" style="width:100%;min-width:680px;border-spacing:12px 8px;text-align:left">
-          <thead><tr><th scope="col">互换对象</th><th scope="col">类型</th><th scope="col">联系方式／IG</th><th scope="col">方式／日期</th><th scope="col">对方给我的物料</th><th scope="col">照片</th><th scope="col">提交时间</th><th scope="col">同步到原记录</th></tr></thead>
-          <tbody data-intake-rows></tbody>
-        </table>
-      </div>
+      <div data-intake-rows></div>
       <button class="btn alt" type="button" data-intake-more hidden>查看更多</button>`;
     const syncAllPanel=document.createElement('div');
     syncAllPanel.className='panel';
@@ -106,14 +101,14 @@ if (!dataApiReady) {
     const intakeMore=intakeInbox.querySelector('[data-intake-more]');
     const intakeFilter=intakeInbox.querySelector('[data-intake-filter]');
     const intakeDateFormat=new Intl.DateTimeFormat('en-MY',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuala_Lumpur'});
-    let intakeCursor=null,intakeLoading=false;
+    let intakeCursor=null,intakeLoading=false,intakeDocuments=[];
     function filterIntakeRows(){
       let visible=0;
-      for(const row of intakeList.rows){
+      for(const row of intakeList.children){
         row.hidden=Boolean(intakeFilter.value)&&row.dataset.kind!==intakeFilter.value;
         if(!row.hidden)visible++;
       }
-      intakeMessage.textContent=visible?'显示 '+visible+' 笔'+(intakeMore.hidden?'':'（可查看更多）')
+      intakeMessage.textContent=visible?'显示 '+visible+' 笔互换'+(intakeMore.hidden?'':'（可查看更多）')
         :intakeMore.hidden?'暂无符合的提交。':'已加载的提交中没有符合的记录，可查看更多。';
     }
     function parseReceivedSubmission(submission){
@@ -378,68 +373,108 @@ if (!dataApiReady) {
         if(append&&intakeCursor)filters.push(dbSdk.startAfter(intakeCursor));
         const snap=await dbSdk.getDocs(dbSdk.query(intakeCollection,...filters));
         if(session!==s||auth.currentUser?.uid!==s.uid)return;
-        if(!append)intakeList.replaceChildren();
+        const docs=new Map((append?intakeDocuments:[]).map(doc=>[doc.id,doc]));
+        for(const doc of snap.docs)docs.set(doc.id,doc);
+        intakeDocuments=[...docs.values()];
+        const openOrders=new Set([...intakeList.querySelectorAll('details[data-order][open]')].map(panel=>panel.dataset.order));
+        intakeList.replaceChildren();
         const trades=new Map(bigBangTrades(window.getAppDb()).map(trade=>[String(trade.id),trade]));
-        for(const doc of snap.docs){
+        const orders=new Map();
+        for(const doc of intakeDocuments){
           const submission=doc.data();
-          const record=trades.get(String(submission.tradeId||''));
           const returning=submission.kind==='existing';
-          const row=intakeList.insertRow();
-          row.dataset.kind=submission.kind;
-          row.style.verticalAlign='top';
-          row.insertCell().textContent=returning?(record?.person||'原互换记录未找到'):submission.name;
-          row.insertCell().textContent=returning?'补交物料':'新申请';
-          row.insertCell().textContent=[submission.contact||record?.phone,submission.ig||record?.account].filter(Boolean).join(' · ')||'—';
-          row.insertCell().textContent=[submission.method||record?.method,submission.date||record?.date].filter(Boolean).join(' · ')||'—';
-          let items=[[submission.item,submission.qty]];
-          if(typeof submission.item==='string'&&submission.item.startsWith('items:')){
-            try{
-              const decoded=JSON.parse(submission.item.slice(6));
-              if(Array.isArray(decoded)&&decoded.length&&decoded.every(item=>Array.isArray(item)&&typeof item[0]==='string'&&Number.isInteger(item[1])&&item[1]>0))items=decoded;
-            }catch{}
-          }
-          const materialCell=row.insertCell();
-          for(const [name,count] of items){
-            const part=document.createElement('div');
-            part.textContent=name+' × '+count;
-            materialCell.append(part);
-          }
-          const total=document.createElement('small');
-          total.textContent='总数：'+submission.qty;
-          materialCell.append(total);
-          const photo=row.insertCell();
-          if(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(submission.photo)){
-            const details=document.createElement('details');
-            const summary=document.createElement('summary');
-            summary.textContent='查看照片';
-            const image=document.createElement('img');
-            image.src=submission.photo;
-            image.alt='互换物料照片';
-            image.loading='lazy';
-            image.style.maxWidth='220px';
-            image.style.maxHeight='260px';
-            image.style.objectFit='contain';
-            details.append(summary,image);
-            photo.append(details);
-          }else photo.textContent='—';
-          row.insertCell().textContent=submission.createdAt?.toDate?intakeDateFormat.format(submission.createdAt.toDate()):'—';
-          const syncCell=row.insertCell();
-          const received=parseReceivedSubmission(submission);
-          if(returning&&record&&received&&!['已取消','已完成'].includes(record.status)){
-            const sameSubmission=record.receivedWebsiteSubmissionId===doc.id;
-            const sameDuplicate=!!record.receivedWebsiteAt&&record.receivedWebsiteAt===submissionTime(submission)&&!!record.receivedWebsiteSignature&&record.receivedWebsiteSignature===canonicalReceivedSignature(received);
-            const reason=autoReceivedReviewReasons.get(doc.id);
-            if(!reason&&(sameSubmission||sameDuplicate)&&submissionIncluded(tradeReceived(record),received)){
-              syncCell.textContent='已同步 ✓';
-            }else{
-              const sync=document.createElement('button');
-              sync.type='button';sync.className='btn alt';
-              sync.textContent='同步收到物料';
-              sync.onclick=()=>applyReceivedSubmission(doc.id,String(record.id),received,sync);
-              syncCell.append(sync);
-              if(reason){const detail=document.createElement('small');detail.style.display='block';detail.textContent='自动同步待核对：'+reason;syncCell.append(detail);}
+          const tradeId=String(submission.tradeId||'');
+          const key=returning&&tradeId&&submission.vipUid?JSON.stringify([tradeId,submission.vipUid]):doc.id;
+          if(!orders.has(key))orders.set(key,{submission,tradeId,uploads:new Map()});
+          const time=submission.createdAt;
+          const stamp=time&&Number.isInteger(time.seconds)&&Number.isInteger(time.nanoseconds)
+            ?JSON.stringify([time.seconds,time.nanoseconds,submission.item,submission.qty]):doc.id;
+          const uploads=orders.get(key).uploads;
+          if(!uploads.has(stamp))uploads.set(stamp,[]);
+          uploads.get(stamp).push(doc);
+        }
+        for(const [key,{submission:latest,tradeId,uploads}] of orders){
+          const record=trades.get(tradeId);
+          const returning=latest.kind==='existing';
+          const orderPanel=document.createElement('details');
+          orderPanel.className='panel';
+          orderPanel.dataset.kind=latest.kind;
+          orderPanel.dataset.order=key;
+          orderPanel.open=openOrders.has(key);
+          const heading=document.createElement('summary');
+          heading.style.fontWeight='700';
+          const name=returning?(record?.person||'原互换记录未找到'):(latest.name||'未填写姓名');
+          heading.textContent=name+' · '+(returning?'补交物料':'新申请')+' · 上传 '+uploads.size+' 次';
+          const wrapper=document.createElement('div');
+          wrapper.style.overflowX='auto';
+          const table=document.createElement('table');
+          table.setAttribute('aria-label',name+' 的提交记录');
+          table.style.cssText='width:100%;min-width:680px;border-spacing:12px 8px;text-align:left';
+          table.innerHTML='<thead><tr><th scope="col">联系方式／IG</th><th scope="col">方式／日期</th><th scope="col">对方给我的物料</th><th scope="col">照片</th><th scope="col">提交时间</th><th scope="col">同步到原记录</th></tr></thead><tbody></tbody>';
+          for(const records of uploads.values()){
+            const doc=records[0];
+            const submission=doc.data();
+            const row=table.tBodies[0].insertRow();
+            row.style.verticalAlign='top';
+            row.insertCell().textContent=[submission.contact||record?.phone,submission.ig||record?.account].filter(Boolean).join(' · ')||'—';
+            row.insertCell().textContent=[submission.method||record?.method,submission.date||record?.date].filter(Boolean).join(' · ')||'—';
+            let items=[[submission.item,submission.qty]];
+            if(typeof submission.item==='string'&&submission.item.startsWith('items:')){
+              try{
+                const decoded=JSON.parse(submission.item.slice(6));
+                if(Array.isArray(decoded)&&decoded.length&&decoded.every(item=>Array.isArray(item)&&typeof item[0]==='string'&&Number.isInteger(item[1])&&item[1]>0))items=decoded;
+              }catch{}
             }
-          }else syncCell.textContent=returning?'待核对／记录已结束':'待建立互换记录';
+            const materialCell=row.insertCell();
+            for(const [name,count] of items){
+              const part=document.createElement('div');
+              part.textContent=name+' × '+count;
+              materialCell.append(part);
+            }
+            const total=document.createElement('small');
+            total.textContent='总数：'+submission.qty;
+            materialCell.append(total);
+            const photo=row.insertCell();
+            const images=[...new Set(records.map(record=>record.data().photo).filter(src=>/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src)))];
+            if(images.length){
+              const details=document.createElement('details');
+              const summary=document.createElement('summary');
+              summary.textContent='查看照片（'+images.length+' 张）';
+              details.append(summary);
+              for(const src of images){
+                const image=document.createElement('img');
+                image.src=src;
+                image.alt='互换物料照片';
+                image.loading='lazy';
+                image.style.maxWidth='220px';
+                image.style.maxHeight='260px';
+                image.style.objectFit='contain';
+                details.append(image);
+              }
+              photo.append(details);
+            }else photo.textContent='—';
+            row.insertCell().textContent=submission.createdAt?.toDate?intakeDateFormat.format(submission.createdAt.toDate()):'—';
+            const syncCell=row.insertCell();
+            const received=parseReceivedSubmission(submission);
+            if(returning&&record&&received&&!['已取消','已完成'].includes(record.status)){
+              const sameSubmission=record.receivedWebsiteSubmissionId===doc.id;
+              const sameDuplicate=!!record.receivedWebsiteAt&&record.receivedWebsiteAt===submissionTime(submission)&&!!record.receivedWebsiteSignature&&record.receivedWebsiteSignature===canonicalReceivedSignature(received);
+              const reason=autoReceivedReviewReasons.get(doc.id);
+              if(!reason&&(sameSubmission||sameDuplicate)&&submissionIncluded(tradeReceived(record),received)){
+                syncCell.textContent='已同步 ✓';
+              }else{
+                const sync=document.createElement('button');
+                sync.type='button';sync.className='btn alt';
+                sync.textContent='同步收到物料';
+                sync.onclick=()=>applyReceivedSubmission(doc.id,String(record.id),received,sync);
+                syncCell.append(sync);
+                if(reason){const detail=document.createElement('small');detail.style.display='block';detail.textContent='自动同步待核对：'+reason;syncCell.append(detail);}
+              }
+            }else syncCell.textContent=returning?'待核对／记录已结束':'待建立互换记录';
+          }
+          wrapper.append(table);
+          orderPanel.append(heading,wrapper);
+          intakeList.append(orderPanel);
         }
         intakeCursor=snap.docs.at(-1)||null;
         intakeMore.hidden=snap.size<pageSize;
