@@ -183,7 +183,7 @@ if (!dataApiReady) {
     const invitePanel=document.createElement('section');
     invitePanel.className='panel';
     invitePanel.innerHTML=`<h3 data-roster-summary>Big Bang 互换名单</h3>
-      <p>找到对方，点「生成登录链接」，再点「复制链接和 PIN」私发给对方。</p>
+      <p>找到对方，点「生成登录链接」，再点「复制完整通知」，即可私发给对方。PIN 仅在本次登录期间显示，请及时复制。</p>
       <p role="status" data-invite-status></p>
       <label>找互换对象<input type="search" data-guest-search placeholder="输入名字、IG 或号码"></label>
       <p data-no-guests hidden>找不到符合的互换记录。</p>
@@ -223,7 +223,22 @@ if (!dataApiReady) {
           status.textContent=pin?' 已复制链接和 PIN':' 已复制登录链接';
         }catch{status.textContent=' 复制失败，请重试';}
       };
-      actions.append(copy,status);
+      actions.append(copy);
+      if(pin){
+        const copyNotice=document.createElement('button');
+        copyNotice.type='button';
+        copyNotice.className='btn';
+        copyNotice.textContent='复制完整通知';
+        copyNotice.onclick=async()=>{
+          const message="姐妹你好～💛 请通过专属链接及 PIN 登录互换网页，并确认：\n\n✅ 互换物料及数量\n✅ 联系方式\n✅ 互换日期及方式\n📸 必须上传物料实拍图，不接受设计图。\n\n如资料有误，请私信我修改。请勿分享专属链接及 PIN 哦！👑\n\n姓名："+recipient+'\nPIN：'+pin+'\n专属链接：\n'+inviteUrl(recipient,code);
+          try{
+            await navigator.clipboard.writeText(message);
+            status.textContent=' 已复制完整通知';
+          }catch{status.textContent=' 复制失败，请重试';}
+        };
+        actions.append(' ',copyNotice);
+      }
+      actions.append(status);
     }
     const formatInviteCode=code=>code.length===10?code.slice(0,5)+'-'+code.slice(5):code;
     const inviteUrl=(name,secret)=>'https://script.google.com/macros/s/AKfycbxnFBqRI-3_jK4xg42i1gryAvI5cQzu1yrRNd46-RTay2iqZS4Ktqwt67yAnvBFm2Vf7w/exec#guest='+encodeURIComponent(name)+'.'+secret;
