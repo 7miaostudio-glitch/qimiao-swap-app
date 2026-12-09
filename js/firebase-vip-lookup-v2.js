@@ -142,7 +142,7 @@ if (!dataApiReady) {
           const submission=latest.exists()?latest.data():null;
           const items=submission&&parseReceivedSubmission(submission);
           if(!items||submission.kind!=='existing'||String(submission.tradeId)!==tradeId||receivedSignature(items)!==receivedSignature(shownItems))throw Error('网站提交已变化，请刷新名单重新核对');
-          if(!/^data:image\\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(submission.photo||''))throw Error('未找到物料照片，请对方补交后再同步');
+          if(!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(submission.photo||''))throw Error('未找到物料照片，请对方补交后再同步');
           const raw=encode(window.getAppDb());
           if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料，请重新连接后重试');
           const data=JSON.parse(raw);
