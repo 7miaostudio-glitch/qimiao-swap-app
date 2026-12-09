@@ -452,9 +452,9 @@ if (!dataApiReady) {
     intakeFilter.onchange=filterIntakeRows;
     intakeMore.onclick=()=>loadIntake(true);
     const inviteRef=uid=>dbSdk.collection(firestore,'users',uid,'appData','vip_invites','entries');
-    const invitePanel=document.createElement('section');
+    const invitePanel=document.createElement('details');
     invitePanel.className='panel';
-    invitePanel.innerHTML=`<h3 data-roster-summary>Big Bang 互换名单</h3>
+    invitePanel.innerHTML=`<summary data-roster-summary style="font-weight:800;cursor:pointer;padding:8px 0">Big Bang 互换名单</summary>
       <p>找到对方，点「生成登录链接」，完整通知将自动弹出，点「复制完整通知」即可私发。PIN 仅在本次登录期间显示，请及时复制。</p>
       <p role="status" data-invite-status></p>
       <label>找互换对象<input type="search" data-guest-search placeholder="输入名字、IG 或号码"></label>
