@@ -200,11 +200,13 @@ if (!dataApiReady) {
     const autoReceivedStatus=syncAllPanel.querySelector('[data-auto-received]');
     const syncAllButton=syncAllPanel.querySelector('[data-intake-sync-all]');
     let autoReceivedReviewReasons=new Map();
+    let uploadedPhotoKeys=null;
     let autoReceivedUnsubscribe=null,autoReceivedTimer=null,autoReceivedSession=null,autoReceivedDocs=null,autoReceivedBusy=false;
     function stopAutoReceived(){
       if(autoReceivedUnsubscribe)autoReceivedUnsubscribe();
       clearTimeout(autoReceivedTimer);
       autoReceivedUnsubscribe=null;autoReceivedTimer=null;autoReceivedSession=null;autoReceivedDocs=null;
+      uploadedPhotoKeys=null;updateGuestPhotoStatuses();
     }
     function scheduleAutoReceived(s,delay=350){
       if(autoReceivedSession!==s)return;
@@ -223,6 +225,8 @@ if (!dataApiReady) {
         snap=>{
           if(autoReceivedSession!==s||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
           autoReceivedDocs=snap.docs;
+          uploadedPhotoKeys=new Set(snap.docs.map(doc=>doc.data()).filter(entry=>entry.tradeId&&entry.vipUid&&typeof entry.photo==='string'&&entry.photo.startsWith('data:image/')).map(entry=>JSON.stringify([String(entry.tradeId),entry.vipUid])));
+          updateGuestPhotoStatuses();
           scheduleAutoReceived(s);
         },
         error=>{
@@ -493,21 +497,67 @@ if (!dataApiReady) {
       <p>找到对方，点「生成登录链接」，完整通知将自动弹出，点「复制完整通知」即可私发。PIN 仅在本次登录期间显示，请及时复制。</p>
       <p role="status" data-invite-status></p>
       <label>找互换对象<input type="search" data-guest-search placeholder="输入名字、IG 或号码"></label>
+      <label><input type="checkbox" style="width:auto" data-guest-no-photo disabled> 只看未上传照片</label>
       <p data-no-guests hidden>找不到符合的互换记录。</p>
       <ul data-existing-roster></ul>`;
     intakeInbox.after(invitePanel);
     const inviteStatus=invitePanel.querySelector('[data-invite-status]');
     const freshPins=new Map();
     const guestSearch=invitePanel.querySelector('[data-guest-search]');
+    const withoutPhoto=invitePanel.querySelector('[data-guest-no-photo]');
+    function updateGuestPhotoStatuses(){
+      withoutPhoto.disabled=!uploadedPhotoKeys;
+      for(const row of invitePanel.querySelectorAll('[data-existing-roster] > li')){
+        const hasPhoto=uploadedPhotoKeys?.has(row.dataset.photoKey);
+        row.dataset.hasPhoto=hasPhoto?'yes':'no';
+        row.querySelector('[data-guest-progress]').textContent=hasPhoto?'已上传照片 ✓':
+          row.dataset.loginStatus+(row.dataset.loginStatus==='待发链接'?'':uploadedPhotoKeys?' · 待上传照片':' · 正在读取照片状态');
+      }
+      filterGuestRows();
+    }
+    withoutPhoto.onchange=filterGuestRows;
+    const quickLinkPanel=document.createElement('div');
+    quickLinkPanel.className='panel';
+    quickLinkPanel.hidden=true;
+    quickLinkPanel.innerHTML='<p role="status"></p><button type="button" class="btn">前往生成登录链接</button>';
+    document.getElementById('tradeForm').after(quickLinkPanel);
+    const quickLinkButton=quickLinkPanel.querySelector('button');
+    const quickLinkStatus=quickLinkPanel.querySelector('p');
+    window.addEventListener('qimiao:trade-created',event=>{
+      const {id,folderId,person}=event.detail;
+      const isBigBang=bigBangTrades(window.getAppDb()).some(trade=>trade.id===id&&trade.folderId===folderId);
+      quickLinkPanel.hidden=!isBigBang;
+      if(!isBigBang)return;
+      quickLinkStatus.textContent='已保存 '+person+' 的互换记录。';
+      quickLinkButton.onclick=async()=>{
+        quickLinkButton.disabled=true;
+        try{
+          await queue;
+          assertSession(session);
+          if(!session.vip)throw Error('请先启用 VIP 同步');
+          await refreshRequests();
+          window.go('vipCode');
+          invitePanel.open=true;
+          guestSearch.value='';
+          withoutPhoto.checked=false;
+          filterGuestRows();
+          const row=[...invitePanel.querySelectorAll('[data-existing-roster] > li')].find(item=>item.dataset.tradeId===String(id));
+          if(!row)throw Error('名单还没更新，请刷新后重试');
+          row.scrollIntoView({block:'center'});
+          row.querySelector('button')?.focus({preventScroll:true});
+        }catch(error){quickLinkStatus.textContent='互换已保存。'+error.message+'，同步后可再打开名单。';}
+        finally{quickLinkButton.disabled=false;}
+      };
+    });
     function filterGuestRows(){
       const query=guestSearch.value.trim().toLowerCase();
       const rows=invitePanel.querySelectorAll('[data-existing-roster] > li');
       let shown=0;
       for(const row of rows){
-        row.hidden=!row.dataset.searchText.includes(query);
+        row.hidden=!row.dataset.searchText.includes(query)||(withoutPhoto.checked&&!withoutPhoto.disabled&&row.dataset.hasPhoto==='yes');
         if(!row.hidden)shown++;
       }
-      invitePanel.querySelector('[data-no-guests]').hidden=!query||shown>0;
+      invitePanel.querySelector('[data-no-guests]').hidden=!(query||(withoutPhoto.checked&&!withoutPhoto.disabled))||shown>0;
     }
     guestSearch.addEventListener('input',filterGuestRows);
     function openGuestNotice(recipient,code,pin){
@@ -609,6 +659,12 @@ if (!dataApiReady) {
         const account=trade.account&&trade.account!==recipient?' · '+trade.account:'';
         row.textContent=recipient+account+' · '+trade.status+' ';
         row.dataset.searchText=(recipient+account).toLowerCase();
+        row.dataset.tradeId=tradeId;
+        row.dataset.photoKey=JSON.stringify([tradeId,uid]);
+        row.dataset.loginStatus=invite&&(invite.kind==='name'||invite.number)?'已生成链接':uid?'已有登录方式':'待发链接';
+        const progress=document.createElement('strong');
+        progress.dataset.guestProgress='';
+        row.append(progress,' ');
         const actions=document.createElement('span');
         if(invite&&(invite.kind==='name'||invite.number)){
           showGuestAccess(actions,invite.recipient,invite.code,freshPins.get(uid));
@@ -634,7 +690,7 @@ if (!dataApiReady) {
       }
       invitePanel.querySelector('[data-roster-summary]').textContent=
         'Big Bang 互换名单 · '+trades.length+' 条';
-      filterGuestRows();
+      updateGuestPhotoStatuses();
     }
     let settingGuestLogin=false;
     async function setupGuestLogin(tradeId,recipient,button,actions){
