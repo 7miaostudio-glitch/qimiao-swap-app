@@ -79,6 +79,67 @@ if (!dataApiReady) {
       await renderInvites(s,requests);
     }
 
+    const intakeInbox=document.createElement('details');
+    intakeInbox.className='panel';
+    intakeInbox.innerHTML=`<summary>网站提交的物料和照片</summary>
+      <button class="btn alt" type="button" data-intake-reload>刷新网站提交</button>
+      <p data-intake-message role="status"></p><div data-intake-rows></div>
+      <button class="btn alt" type="button" data-intake-more hidden>查看更多</button>`;
+    document.querySelector('#vipCode h2').after(intakeInbox);
+    const intakeCollection=dbSdk.collection(eventRef,'materialIntake');
+    const intakeMessage=intakeInbox.querySelector('[data-intake-message]');
+    const intakeList=intakeInbox.querySelector('[data-intake-rows]');
+    const intakeMore=intakeInbox.querySelector('[data-intake-more]');
+    let intakeCursor=null,intakeLoading=false;
+    async function loadIntake(append=false){
+      if(intakeLoading)return;
+      const s=session;
+      intakeMessage.textContent='正在读取网站提交…';
+      intakeLoading=true;
+      try{
+        assertSession(s);
+        const pageSize=20;
+        const filters=[dbSdk.orderBy('createdAt','desc'),dbSdk.limit(pageSize)];
+        if(append&&intakeCursor)filters.push(dbSdk.startAfter(intakeCursor));
+        const snap=await dbSdk.getDocs(dbSdk.query(intakeCollection,...filters));
+        if(session!==s||auth.currentUser?.uid!==s.uid)return;
+        if(!append)intakeList.replaceChildren();
+        const trades=new Map(bigBangTrades(window.getAppDb()).map(trade=>[String(trade.id),trade]));
+        for(const doc of snap.docs){
+          const submission=doc.data();
+          const record=trades.get(submission.tradeId);
+          const card=document.createElement('article');
+          card.className='panel';
+          const title=document.createElement('h4');
+          title.textContent=submission.kind==='existing'
+            ?(record?.person||'互换对象')+' · 补交物料'
+            :submission.name+' · 新互换申请';
+          card.append(title);
+          const details=document.createElement('p');
+          details.textContent=[submission.contact,submission.ig,submission.method,submission.date,
+            submission.item+' × '+submission.qty].filter(Boolean).join(' · ');
+          card.append(details);
+          if(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(submission.photo)){
+            const image=document.createElement('img');
+            image.src=submission.photo;
+            image.alt=submission.item+' 实拍照片';
+            image.loading='lazy';
+            image.style.maxWidth='min(100%, 320px)';
+            image.style.maxHeight='360px';
+            image.style.objectFit='contain';
+            card.append(image);
+          }
+          intakeList.append(card);
+        }
+        intakeCursor=snap.docs.at(-1)||null;
+        intakeMore.hidden=snap.size<pageSize;
+        intakeMessage.textContent=intakeList.childElementCount?'':'暂无网站提交。';
+      }catch(e){intakeMessage.textContent='读取失败：'+e.message;}
+      finally{intakeLoading=false;}
+    }
+    intakeInbox.addEventListener('toggle',()=>{if(intakeInbox.open)loadIntake();});
+    intakeInbox.querySelector('[data-intake-reload]').onclick=()=>loadIntake();
+    intakeMore.onclick=()=>loadIntake(true);
     const inviteRef=uid=>dbSdk.collection(firestore,'users',uid,'appData','vip_invites','entries');
     const invitePanel=document.createElement('section');
     invitePanel.className='panel';
