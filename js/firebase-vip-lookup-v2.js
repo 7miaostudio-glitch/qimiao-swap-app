@@ -81,16 +81,36 @@ if (!dataApiReady) {
 
     const intakeInbox=document.createElement('details');
     intakeInbox.className='panel';
-    intakeInbox.innerHTML=`<summary>网站提交的物料和照片</summary>
-      <button class="btn alt" type="button" data-intake-reload>刷新网站提交</button>
-      <p data-intake-message role="status"></p><div data-intake-rows></div>
+    intakeInbox.innerHTML=`<summary>网站互换汇总</summary>
+      <label>申请类型<select data-intake-filter>
+        <option value="">全部</option><option value="new">新互换申请</option><option value="existing">旧用户补交物料</option>
+      </select></label>
+      <button class="btn alt" type="button" data-intake-reload>刷新名单</button>
+      <p data-intake-message role="status"></p>
+      <div style="overflow-x:auto">
+        <table aria-label="网站互换汇总" style="width:100%;min-width:680px;border-spacing:12px 8px;text-align:left">
+          <thead><tr><th scope="col">互换对象</th><th scope="col">类型</th><th scope="col">联系方式／IG</th><th scope="col">方式／日期</th><th scope="col">对方给我的物料</th><th scope="col">照片</th><th scope="col">提交时间</th></tr></thead>
+          <tbody data-intake-rows></tbody>
+        </table>
+      </div>
       <button class="btn alt" type="button" data-intake-more hidden>查看更多</button>`;
     document.querySelector('#vipCode h2').after(intakeInbox);
     const intakeCollection=dbSdk.collection(eventRef,'materialIntake');
     const intakeMessage=intakeInbox.querySelector('[data-intake-message]');
     const intakeList=intakeInbox.querySelector('[data-intake-rows]');
     const intakeMore=intakeInbox.querySelector('[data-intake-more]');
+    const intakeFilter=intakeInbox.querySelector('[data-intake-filter]');
+    const intakeDateFormat=new Intl.DateTimeFormat('en-MY',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuala_Lumpur'});
     let intakeCursor=null,intakeLoading=false;
+    function filterIntakeRows(){
+      let visible=0;
+      for(const row of intakeList.rows){
+        row.hidden=Boolean(intakeFilter.value)&&row.dataset.kind!==intakeFilter.value;
+        if(!row.hidden)visible++;
+      }
+      intakeMessage.textContent=visible?'显示 '+visible+' 笔'+(intakeMore.hidden?'':'（可查看更多）')
+        :intakeMore.hidden?'暂无符合的提交。':'已加载的提交中没有符合的记录，可查看更多。';
+    }
     async function loadIntake(append=false){
       if(intakeLoading)return;
       const s=session;
@@ -108,16 +128,14 @@ if (!dataApiReady) {
         for(const doc of snap.docs){
           const submission=doc.data();
           const record=trades.get(submission.tradeId);
-          const card=document.createElement('article');
-          card.className='panel';
-          const title=document.createElement('h4');
-          title.textContent=submission.kind==='existing'
-            ?(record?.person||'互换对象')+' · 补交物料'
-            :submission.name+' · 新互换申请';
-          card.append(title);
-          const details=document.createElement('p');
-          details.textContent=[submission.contact,submission.ig,submission.method,submission.date].filter(Boolean).join(' · ');
-          if(details.textContent)card.append(details);
+          const returning=submission.kind==='existing';
+          const row=intakeList.insertRow();
+          row.dataset.kind=submission.kind;
+          row.style.verticalAlign='top';
+          row.insertCell().textContent=returning?(record?.person||'原互换记录未找到'):submission.name;
+          row.insertCell().textContent=returning?'补交物料':'新申请';
+          row.insertCell().textContent=[submission.contact||record?.phone,submission.ig||record?.account].filter(Boolean).join(' · ')||'—';
+          row.insertCell().textContent=[submission.method||record?.method,submission.date||record?.date].filter(Boolean).join(' · ')||'—';
           let items=[[submission.item,submission.qty]];
           if(typeof submission.item==='string'&&submission.item.startsWith('items:')){
             try{
@@ -125,36 +143,41 @@ if (!dataApiReady) {
               if(Array.isArray(decoded)&&decoded.length&&decoded.every(item=>Array.isArray(item)&&typeof item[0]==='string'&&Number.isInteger(item[1])&&item[1]>0))items=decoded;
             }catch{}
           }
-          const itemList=document.createElement('ul');
+          const materialCell=row.insertCell();
           for(const [name,count] of items){
-            const row=document.createElement('li');
-            row.textContent=name+' × '+count;
-            itemList.append(row);
+            const part=document.createElement('div');
+            part.textContent=name+' × '+count;
+            materialCell.append(part);
           }
-          card.append(itemList);
-          const total=document.createElement('p');
-          total.textContent='物料总数：'+submission.qty;
-          card.append(total);
+          const total=document.createElement('small');
+          total.textContent='总数：'+submission.qty;
+          materialCell.append(total);
+          const photo=row.insertCell();
           if(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(submission.photo)){
+            const details=document.createElement('details');
+            const summary=document.createElement('summary');
+            summary.textContent='查看照片';
             const image=document.createElement('img');
             image.src=submission.photo;
-            image.alt=submission.item+' 实拍照片';
+            image.alt='互换物料照片';
             image.loading='lazy';
-            image.style.maxWidth='min(100%, 320px)';
-            image.style.maxHeight='360px';
+            image.style.maxWidth='220px';
+            image.style.maxHeight='260px';
             image.style.objectFit='contain';
-            card.append(image);
-          }
-          intakeList.append(card);
+            details.append(summary,image);
+            photo.append(details);
+          }else photo.textContent='—';
+          row.insertCell().textContent=submission.createdAt?.toDate?intakeDateFormat.format(submission.createdAt.toDate()):'—';
         }
         intakeCursor=snap.docs.at(-1)||null;
         intakeMore.hidden=snap.size<pageSize;
-        intakeMessage.textContent=intakeList.childElementCount?'':'暂无网站提交。';
+        filterIntakeRows();
       }catch(e){intakeMessage.textContent='读取失败：'+e.message;}
       finally{intakeLoading=false;}
     }
     intakeInbox.addEventListener('toggle',()=>{if(intakeInbox.open)loadIntake();});
     intakeInbox.querySelector('[data-intake-reload]').onclick=()=>loadIntake();
+    intakeFilter.onchange=filterIntakeRows;
     intakeMore.onclick=()=>loadIntake(true);
     const inviteRef=uid=>dbSdk.collection(firestore,'users',uid,'appData','vip_invites','entries');
     const invitePanel=document.createElement('section');
