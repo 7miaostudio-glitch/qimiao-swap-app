@@ -85,7 +85,7 @@ if (!dataApiReady) {
       <label>申请类型<select data-intake-filter>
         <option value="">全部</option><option value="new">新互换申请</option><option value="existing">旧用户补交物料</option>
       </select></label>
-      <button class="btn alt" type="button" data-intake-reload>刷新名单</button><p class="note">旧用户补交的物料可同步到原互换记录的「我收到的物料」。请核对对象及新旧物料后确认；不会修改你送出的物料、库存或互换状态。</p>
+      <button class="btn alt" type="button" data-intake-reload>刷新名单</button><p class="note">旧用户补交的物料会自动同步到原互换记录的「我收到的物料」。无法核对归属或格式的提交保留手动核对，不修改送出物料、库存或互换状态。</p><p role="status" data-auto-received>自动同步尚未连接。</p>
       <p data-intake-message role="status"></p>
       <div style="overflow-x:auto">
         <table aria-label="网站互换汇总" style="width:100%;min-width:680px;border-spacing:12px 8px;text-align:left">
@@ -148,7 +148,7 @@ if (!dataApiReady) {
           const data=JSON.parse(raw);
           const trade=bigBangTrades(data).find(t=>String(t.id)===tradeId);
           if(!trade||['已取消','已完成'].includes(trade.status)||receivedSignature(tradeReceived(trade))!==prior)throw Error('原互换记录已变化，请刷新后重新核对');
-          const submittedAt=submission.createdAt?.toMillis?.()||0;
+          const submittedAt=submissionTime(submission);
           if(trade.receivedWebsiteAt&&submittedAt<trade.receivedWebsiteAt)throw Error('已有更新的网站物料记录，不可用旧提交覆盖');
           trade.receiveItems=items;
           trade.receivedWebsiteSubmissionId=docId;
@@ -166,6 +166,134 @@ if (!dataApiReady) {
       }catch(e){alert('同步失败：'+e.message);}
       finally{root.inert=false;nav.inert=false;connectButton.disabled=false;button.disabled=false;applyingIntake=false;}
     }
+    const autoReceivedStatus=intakeInbox.querySelector('[data-auto-received]');
+    let autoReceivedUnsubscribe=null,autoReceivedTimer=null,autoReceivedSession=null,autoReceivedDocs=null,autoReceivedBusy=false;
+    function stopAutoReceived(){
+      if(autoReceivedUnsubscribe)autoReceivedUnsubscribe();
+      clearTimeout(autoReceivedTimer);
+      autoReceivedUnsubscribe=null;autoReceivedTimer=null;autoReceivedSession=null;autoReceivedDocs=null;
+    }
+    function scheduleAutoReceived(s,delay=350){
+      if(autoReceivedSession!==s)return;
+      clearTimeout(autoReceivedTimer);
+      autoReceivedTimer=setTimeout(()=>{autoReceivedTimer=null;runAutoReceived(s);},delay);
+    }
+    function startAutoReceived(s){
+      if(!s?.vip||auth.currentUser?.uid!==s.uid||auth.currentUser.isAnonymous)return;
+      if(autoReceivedSession===s&&autoReceivedUnsubscribe)return;
+      stopAutoReceived();
+      autoReceivedSession=s;
+      autoReceivedStatus.textContent='自动同步：正在连接网站提交…';
+      autoReceivedUnsubscribe=dbSdk.onSnapshot(
+        dbSdk.query(intakeCollection,dbSdk.where('kind','==','existing')),
+        {includeMetadataChanges:true},
+        snap=>{
+          if(autoReceivedSession!==s||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+          autoReceivedDocs=snap.docs;
+          scheduleAutoReceived(s);
+        },
+        error=>{
+          if(autoReceivedSession!==s)return;
+          autoReceivedStatus.textContent='自动同步暂不可用：'+(error.code||error.message)+'。请重新连接 Google 账号。';
+          autoReceivedUnsubscribe=null;
+        }
+      );
+    }
+    function submissionTime(submission){
+      return submission.updatedAt?.toMillis?.()||submission.createdAt?.toMillis?.()||0;
+    }
+    function isSubmissionOwner(submission,owner){
+      if(!owner)return false;
+      const ids=['vipUid','uid','ownerUid','userId','submittedBy','authUid','createdBy','submittedByUid','firebaseUid']
+        .map(key=>submission[key]).filter(value=>typeof value==='string'&&value.trim());
+      return ids.length>0&&ids.every(id=>id===owner);
+    }
+    function receivedFormOpen(){
+      return ['tradeForm','stockForm','orderForm'].some(id=>{
+        const form=document.getElementById(id);
+        return form&&!form.classList.contains('hidden')&&!form.hidden;
+      });
+    }
+    async function runAutoReceived(s){
+      if(autoReceivedSession!==s||session!==s||!autoReceivedDocs)return;
+      if(loading||autoReceivedBusy||applyingIntake||settingGuestLogin||receivedFormOpen()){
+        scheduleAutoReceived(s,1800);return;
+      }
+      autoReceivedBusy=true;
+      const docs=autoReceivedDocs;
+      autoReceivedDocs=null;
+      try{
+        const result=await enqueue(async()=>{
+          assertSession(s);
+          if(!s.vip||auth.currentUser.isAnonymous)return {updated:0,review:0};
+          const root=document.querySelector('main'),nav=document.querySelector('nav');
+          if(root.inert||nav.inert||receivedFormOpen())return {retry:true};
+          const raw=encode(window.getAppDb());
+          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))return {retry:true};
+          const linksDoc=await dbSdk.getDocFromServer(linkRef(s.uid));
+          const links=linksDoc.data()?.links||[];
+          if(!Array.isArray(links))throw Error('VIP 关联资料格式异常');
+          const owners=new Map(links.filter(link=>validUid(link.uid)&&typeof link.tradeId==='string').map(link=>[link.tradeId,link.uid]));
+          const data=JSON.parse(raw);
+          const trades=new Map(bigBangTrades(data).map(trade=>[String(trade.id),trade]));
+          const newest=new Map();
+          for(const doc of docs){
+            const submission=doc.data();
+            const tradeId=String(submission.tradeId||'');
+            if(!trades.has(tradeId)||submission.kind!=='existing')continue;
+            const timestamp=submissionTime(submission);
+            const prev=newest.get(tradeId);
+            if(!prev||timestamp>prev.timestamp)newest.set(tradeId,{doc,submission,timestamp,ambiguous:false});
+            else if(timestamp===prev.timestamp&&doc.id!==prev.doc.id)prev.ambiguous=true;
+          }
+          let updated=0,review=0;
+          for(const [tradeId,entry] of newest){
+            const trade=trades.get(tradeId);
+            if(['已取消','已完成'].includes(trade.status))continue;
+            if(entry.timestamp<=(trade.receivedWebsiteAt||0))continue;
+            const owner=owners.get(tradeId);
+            const items=parseReceivedSubmission(entry.submission);
+            if(entry.ambiguous||!entry.timestamp||!isSubmissionOwner(entry.submission,owner)||!items||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(entry.submission.photo||'')){
+              review++;continue;
+            }
+            // Treat each website submission as a complete received-item list, not an extra delivery.
+            trade.receiveItems=items;
+            trade.receivedWebsiteSubmissionId=entry.doc.id;
+            trade.receivedWebsiteAt=entry.timestamp;
+            updated++;
+          }
+          if(!updated)return {updated,review};
+          // Do not replace local changes or an open editor while the snapshot is being prepared.
+          if(session!==s||root.inert||nav.inert||receivedFormOpen()||encode(window.getAppDb())!==raw)return {retry:true};
+          const nextRaw=encode(data);
+          root.inert=true;nav.inert=true;
+          const wasDisabled=connectButton.disabled;
+          connectButton.disabled=true;
+          try{
+            await writeSnapshot(s,nextRaw);
+            if(session!==s||auth.currentUser?.uid!==s.uid)throw Error('账号已变更，请重新连接');
+            window.setAppDb(data);
+            try{localStorage.setItem(cacheKey,encode(window.getAppDb()));}catch{status.textContent='云端已保存，本机缓存空间不足。请重新连接。';}
+            window.render();
+            try{await publishCatalogue(s,nextRaw);}catch(e){lookupStatus('收到物料已保存；VIP 网页回传失败：'+e.message);}
+          }finally{root.inert=false;nav.inert=false;connectButton.disabled=wasDisabled;}
+          return {updated,review};
+        });
+        if(autoReceivedSession!==s)return;
+        if(result.retry){
+          if(!autoReceivedDocs)autoReceivedDocs=docs;
+          autoReceivedStatus.textContent='自动同步：等待本机编辑或同步完成…';
+          scheduleAutoReceived(s,2000);return;
+        }
+        autoReceivedStatus.textContent='自动同步已连接'+(result.updated?' · 本次更新 '+result.updated+' 笔':' · 已核对现有提交')+(result.review?' · '+result.review+' 笔需核对归属或资料':'');
+        if(intakeInbox.open)await loadIntake();
+      }catch(e){
+        if(autoReceivedSession===s)autoReceivedStatus.textContent='自动同步失败：'+(e.code||e.message)+'。原记录保留，请重新连接 Google 账号。';
+      }finally{
+        autoReceivedBusy=false;
+        if(autoReceivedSession===s&&autoReceivedDocs&&!autoReceivedTimer)scheduleAutoReceived(s,400);
+      }
+    }
     async function loadIntake(append=false){
       if(intakeLoading)return;
       const s=session;
@@ -182,7 +310,7 @@ if (!dataApiReady) {
         const trades=new Map(bigBangTrades(window.getAppDb()).map(trade=>[String(trade.id),trade]));
         for(const doc of snap.docs){
           const submission=doc.data();
-          const record=trades.get(submission.tradeId);
+          const record=trades.get(String(submission.tradeId||''));
           const returning=submission.kind==='existing';
           const row=intakeList.insertRow();
           row.dataset.kind=submission.kind;
@@ -560,10 +688,10 @@ if (!dataApiReady) {
         await enqueue(async()=>{assertSession(s);const raw=encode(window.getAppDb());
           if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料，请重新连接');
           await publishCatalogue(s,raw,true);
-        });uiStatus('VIP 库存已发布');await refreshRequests();
+        });uiStatus('VIP 库存已发布');await refreshRequests();startAutoReceived(s);
       }catch(e){uiStatus(e.message);}
     };
-    document.getElementById('vipRefresh').onclick=()=>refreshRequests().catch(e=>uiStatus(e.message));
+    document.getElementById('vipRefresh').onclick=()=>{if(session?.vip)startAutoReceived(session);refreshRequests().catch(e=>uiStatus(e.message));};
     async function readRemote(uid){
       const r=refs(uid);
       return dbSdk.runTransaction(firestore,async tx=>{
@@ -639,6 +767,7 @@ if (!dataApiReady) {
     async function loadUserData(user) {
       if(loading)return;
       loading=true;
+      stopAutoReceived();
       session=null;
       freshPins.clear();
       try{
@@ -677,7 +806,7 @@ if (!dataApiReady) {
         session=s;
         window.render();
         if(s.vip){try{await publishCatalogue(s,useLocal?localRaw:remoteRaw);await refreshRequests();}catch(e){uiStatus('VIP 同步失败：'+e.message);}}
-      }finally{loading=false;}
+      }finally{loading=false;if(session?.vip)startAutoReceived(session);}
     }
 
     window.firebaseStore = { save: async data => { try { await saveData(data); } catch (error) { console.error('V2 同步错误:', error); status.textContent = 'V2 同步失败：' + (error.code || error.message || '未知错误') + '；本机资料已保留。'; } } };
