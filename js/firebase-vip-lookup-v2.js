@@ -85,7 +85,7 @@ if (!dataApiReady) {
       <label>申请类型<select data-intake-filter>
         <option value="">全部</option><option value="new">新互换申请</option><option value="existing">旧用户补交物料</option>
       </select></label>
-      <button class="btn alt" type="button" data-intake-reload>刷新名单</button><p class="note">旧用户补交的物料会自动合并到原互换记录的「我收到的物料」，保留旧物料，更新相同名称的数量。无法核对归属或格式的提交保留手动核对，不修改送出物料、库存或互换状态。</p><p role="status" data-auto-received>自动同步尚未连接。</p>
+      <button class="btn alt" type="button" data-intake-reload>刷新名单</button><p class="note">旧用户补交的物料会自动合并到原互换记录的「我收到的物料」，保留旧物料，更新相同名称的数量。无法核对归属或格式的提交保留手动核对，不修改送出物料、库存或互换状态。照片留在 BIGBANG 网站，不复制到原互换记录，也不会阻碍物料同步。</p><p role="status" data-auto-received>自动同步尚未连接。</p>
       <p data-intake-message role="status"></p>
       <div style="overflow-x:auto">
         <table aria-label="网站互换汇总" style="width:100%;min-width:680px;border-spacing:12px 8px;text-align:left">
@@ -158,7 +158,6 @@ if (!dataApiReady) {
           const submission=latest.exists()?latest.data():null;
           const items=submission&&parseReceivedSubmission(submission);
           if(!items||submission.kind!=='existing'||String(submission.tradeId)!==tradeId||receivedSignature(items)!==receivedSignature(shownItems))throw Error('网站提交已变化，请刷新名单重新核对');
-          if(!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(submission.photo||''))throw Error('未找到物料照片，请对方补交后再同步');
           const raw=encode(window.getAppDb());
           if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料，请重新连接后重试');
           const data=JSON.parse(raw);
@@ -183,6 +182,7 @@ if (!dataApiReady) {
       finally{root.inert=false;nav.inert=false;connectButton.disabled=false;button.disabled=false;applyingIntake=false;}
     }
     const autoReceivedStatus=intakeInbox.querySelector('[data-auto-received]');
+    let autoReceivedReviewReasons=new Map();
     let autoReceivedUnsubscribe=null,autoReceivedTimer=null,autoReceivedSession=null,autoReceivedDocs=null,autoReceivedBusy=false;
     function stopAutoReceived(){
       if(autoReceivedUnsubscribe)autoReceivedUnsubscribe();
@@ -264,6 +264,7 @@ if (!dataApiReady) {
             pending.get(tradeId).push({doc,submission,timestamp});
           }
           let updated=0,review=0;
+          const reviewReasons=new Map();
           for(const [tradeId,entries] of pending){
             const trade=trades.get(tradeId),owner=owners.get(tradeId);
             entries.sort((a,b)=>a.timestamp-b.timestamp||a.doc.id.localeCompare(b.doc.id));
@@ -271,7 +272,9 @@ if (!dataApiReady) {
             for(let i=0;i<entries.length;i++){
               const entry=entries[i],items=parseReceivedSubmission(entry.submission);
               const ambiguous=(i>0&&entries[i-1].timestamp===entry.timestamp)||(i+1<entries.length&&entries[i+1].timestamp===entry.timestamp);
-              if(ambiguous||!entry.timestamp||!isSubmissionOwner(entry.submission,owner)||!items||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(entry.submission.photo||'')){
+              const reason=ambiguous?'提交时间重复':!entry.timestamp?'缺少提交时间':!owner?'未关联 VIP 登录账号':!isSubmissionOwner(entry.submission,owner)?'无法核实提交者与原记录的账号关联':!items?'物料名称或数量格式不符':'';
+              if(reason){
+                for(const remaining of entries.slice(i))reviewReasons.set(remaining.doc.id,reason);
                 review+=entries.length-i;
                 break;
               }
@@ -282,7 +285,7 @@ if (!dataApiReady) {
             }
             if(changed)updated++;
           }
-          if(!updated)return {updated,review};
+          if(!updated)return {updated,review,reviewReasons};
           // Do not replace local changes or an open editor while the snapshot is being prepared.
           if(session!==s||root.inert||nav.inert||receivedFormOpen()||encode(window.getAppDb())!==raw)return {retry:true};
           const nextRaw=encode(data);
@@ -297,7 +300,7 @@ if (!dataApiReady) {
             window.render();
             try{await publishCatalogue(s,nextRaw);}catch(e){lookupStatus('收到物料已保存；VIP 网页回传失败：'+e.message);}
           }finally{root.inert=false;nav.inert=false;connectButton.disabled=wasDisabled;}
-          return {updated,review};
+          return {updated,review,reviewReasons};
         });
         if(autoReceivedSession!==s)return;
         if(result.retry){
@@ -305,6 +308,7 @@ if (!dataApiReady) {
           autoReceivedStatus.textContent='自动同步：等待本机编辑或同步完成…';
           scheduleAutoReceived(s,2000);return;
         }
+        autoReceivedReviewReasons=result.reviewReasons||new Map();
         autoReceivedStatus.textContent='自动同步已连接'+(result.updated?' · 本次更新 '+result.updated+' 笔':' · 已核对现有提交')+(result.review?' · '+result.review+' 笔需核对归属或资料':'');
         if(intakeInbox.open)await loadIntake();
       }catch(e){
@@ -382,6 +386,8 @@ if (!dataApiReady) {
               sync.textContent='同步收到物料';
               sync.onclick=()=>applyReceivedSubmission(doc.id,String(record.id),received,sync);
               syncCell.append(sync);
+              const reason=autoReceivedReviewReasons.get(doc.id);
+              if(reason){const detail=document.createElement('small');detail.style.display='block';detail.textContent='自动同步待核对：'+reason;syncCell.append(detail);}
             }
           }else syncCell.textContent=returning?'待核对／记录已结束':'待建立互换记录';
         }
