@@ -81,11 +81,13 @@ if (!dataApiReady) {
 
     const intakeInbox=document.createElement('details');
     intakeInbox.className='panel';
-    intakeInbox.innerHTML=`<summary>网站互换汇总</summary>
+    intakeInbox.innerHTML=`<summary style="font-weight:800">网站互换汇总</summary>
+      <button class="btn" type="button" data-intake-sync-all style="display:block;width:100%;margin:14px 0 10px;padding:14px 18px;font-size:18px;font-weight:800;line-height:1.4;border:2px solid currentColor">⟳ 全部同步 / SYNC ALL</button>
+      <p class="note">一键检查全部旧用户的网站提交（包括未显示在当前页面的记录），自动同步有效物料；异常记录保留核对。</p>
       <label>申请类型<select data-intake-filter>
         <option value="">全部</option><option value="new">新互换申请</option><option value="existing">旧用户补交物料</option>
       </select></label>
-      <button class="btn alt" type="button" data-intake-reload>刷新名单</button><p class="note">旧用户补交的物料会自动合并到原互换记录的「我收到的物料」，保留旧物料，更新相同名称的数量。无法核对归属或格式的提交保留手动核对，不修改送出物料、库存或互换状态。照片留在 BIGBANG 网站，不复制到原互换记录，也不会阻碍物料同步。</p><p role="status" data-auto-received>自动同步尚未连接。</p>
+      <button class="btn alt" type="button" data-intake-reload>刷新名单</button><p class="note">旧用户补交的物料会自动合并到原互换记录的「我收到的物料」，保留旧物料，更新相同名称的数量。无法核对归属或格式的提交保留手动核对，不修改送出物料、库存或互换状态。照片留在 BIGBANG 网站，不复制到原互换记录，也不会阻碍物料同步。</p><p role="status" data-auto-received style="font-weight:700">自动同步尚未连接。</p>
       <p data-intake-message role="status"></p>
       <div style="overflow-x:auto">
         <table aria-label="网站互换汇总" style="width:100%;min-width:680px;border-spacing:12px 8px;text-align:left">
@@ -198,6 +200,7 @@ if (!dataApiReady) {
       finally{root.inert=false;nav.inert=false;connectButton.disabled=false;button.disabled=false;applyingIntake=false;}
     }
     const autoReceivedStatus=intakeInbox.querySelector('[data-auto-received]');
+    const syncAllButton=intakeInbox.querySelector('[data-intake-sync-all]');
     let autoReceivedReviewReasons=new Map();
     let autoReceivedUnsubscribe=null,autoReceivedTimer=null,autoReceivedSession=null,autoReceivedDocs=null,autoReceivedBusy=false;
     function stopAutoReceived(){
@@ -231,6 +234,30 @@ if (!dataApiReady) {
         }
       );
     }
+    async function syncAllReceivedNow(){
+      const s=session;
+      syncAllButton.disabled=true;
+      syncAllButton.textContent='⟳ 正在读取全部提交…';
+      try{
+        assertSession(s);
+        if(!s.vip||auth.currentUser.isAnonymous)throw Error('请先登录管理员 Google 账号并启用 VIP 同步');
+        startAutoReceived(s);
+        autoReceivedStatus.textContent='全部同步：正在从 Firebase 获取最新物料…';
+        const snap=await dbSdk.getDocsFromServer(dbSdk.query(intakeCollection,dbSdk.where('kind','==','existing')));
+        assertSession(s);
+        if(autoReceivedSession!==s)throw Error('同步连接已变化，请重试');
+        autoReceivedDocs=snap.docs;
+        if(autoReceivedTimer){clearTimeout(autoReceivedTimer);autoReceivedTimer=null;}
+        autoReceivedStatus.textContent='全部同步：已读取 '+snap.size+' 笔提交，正在核对及同步…';
+        await runAutoReceived(s);
+      }catch(e){
+        autoReceivedStatus.textContent='全部同步未完成：'+(e.code||e.message)+'。请检查连接后重试。';
+      }finally{
+        syncAllButton.disabled=false;
+        syncAllButton.textContent='⟳ 全部同步 / SYNC ALL';
+      }
+    }
+    syncAllButton.addEventListener('click',syncAllReceivedNow);
     function submissionTime(submission){
       return submission.updatedAt?.toMillis?.()||submission.createdAt?.toMillis?.()||0;
     }
