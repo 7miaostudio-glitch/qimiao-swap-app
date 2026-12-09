@@ -85,7 +85,7 @@ if (!dataApiReady) {
       <label>申请类型<select data-intake-filter>
         <option value="">全部</option><option value="new">新互换申请</option><option value="existing">旧用户补交物料</option>
       </select></label>
-      <button class="btn alt" type="button" data-intake-reload>刷新名单</button><p class="note">旧用户补交的物料会自动同步到原互换记录的「我收到的物料」。无法核对归属或格式的提交保留手动核对，不修改送出物料、库存或互换状态。</p><p role="status" data-auto-received>自动同步尚未连接。</p>
+      <button class="btn alt" type="button" data-intake-reload>刷新名单</button><p class="note">旧用户补交的物料会自动合并到原互换记录的「我收到的物料」，保留旧物料，更新相同名称的数量。无法核对归属或格式的提交保留手动核对，不修改送出物料、库存或互换状态。</p><p role="status" data-auto-received>自动同步尚未连接。</p>
       <p data-intake-message role="status"></p>
       <div style="overflow-x:auto">
         <table aria-label="网站互换汇总" style="width:100%;min-width:680px;border-spacing:12px 8px;text-align:left">
@@ -122,6 +122,22 @@ if (!dataApiReady) {
     function receivedSignature(items){return JSON.stringify(items.map(i=>[String(i.name||'').trim(),Number(i.qty)||0]));}
     function receivedSummary(items){return items.length?items.map(i=>i.name+' × '+i.qty).join('、'):'未填写';}
     function tradeReceived(t){return Array.isArray(t.receiveItems)?t.receiveItems:t.receive?[{name:t.receive,qty:t.receiveQty}]:[];}
+    function mergeReceivedItems(existing,submitted){
+      const merged=new Map(),incoming=new Map();
+      for(const item of existing){
+        const name=String(item.name||'').trim(),qty=Number(item.qty)||0;
+        if(name&&qty>0)merged.set(name,(merged.get(name)||0)+qty);
+      }
+      for(const item of submitted){
+        const name=String(item.name||'').trim(),qty=Number(item.qty)||0;
+        if(name&&qty>0)incoming.set(name,(incoming.get(name)||0)+qty);
+      }
+      for(const [name,qty] of incoming)merged.set(name,qty);
+      return Array.from(merged,([name,qty])=>({name,qty}));
+    }
+    function submissionIncluded(existing,submitted){
+      return receivedSignature(existing)===receivedSignature(mergeReceivedItems(existing,submitted));
+    }
     let applyingIntake=false;
     async function applyReceivedSubmission(docId,tradeId,shownItems,button){
       if(applyingIntake)return;
@@ -134,7 +150,7 @@ if (!dataApiReady) {
         const current=bigBangTrades(window.getAppDb()).find(t=>String(t.id)===tradeId);
         if(!current||['已取消','已完成'].includes(current.status))throw Error('找不到可更新的原互换记录，或记录已结束');
         const prior=receivedSignature(tradeReceived(current));
-        if(!confirm('请确认这是 '+current.person+' 的物料。\n\n原记录：'+receivedSummary(tradeReceived(current))+'\n网站提交：'+receivedSummary(shownItems)+'\n\n确认后仅更新「我收到的物料」，不会更改送出物料或库存。'))return;
+        if(!confirm('请确认这是 '+current.person+' 的物料。\n\n原记录：'+receivedSummary(tradeReceived(current))+'\n网站提交：'+receivedSummary(shownItems)+'\n\n确认后合并「我收到的物料」：新增名称保留，已有名称更新数量，不会更改送出物料或库存。'))return;
         root.inert=true;nav.inert=true;connectButton.disabled=true;
         await enqueue(async()=>{
           assertSession(s);
@@ -150,7 +166,7 @@ if (!dataApiReady) {
           if(!trade||['已取消','已完成'].includes(trade.status)||receivedSignature(tradeReceived(trade))!==prior)throw Error('原互换记录已变化，请刷新后重新核对');
           const submittedAt=submissionTime(submission);
           if(trade.receivedWebsiteAt&&submittedAt<trade.receivedWebsiteAt)throw Error('已有更新的网站物料记录，不可用旧提交覆盖');
-          trade.receiveItems=items;
+          trade.receiveItems=mergeReceivedItems(tradeReceived(trade),items);
           trade.receivedWebsiteSubmissionId=docId;
           trade.receivedWebsiteAt=submittedAt;
           const nextRaw=encode(data);
@@ -236,31 +252,35 @@ if (!dataApiReady) {
           const owners=new Map(links.filter(link=>validUid(link.uid)&&typeof link.tradeId==='string').map(link=>[link.tradeId,link.uid]));
           const data=JSON.parse(raw);
           const trades=new Map(bigBangTrades(data).map(trade=>[String(trade.id),trade]));
-          const newest=new Map();
+          const pending=new Map();
           for(const doc of docs){
             const submission=doc.data();
             const tradeId=String(submission.tradeId||'');
-            if(!trades.has(tradeId)||submission.kind!=='existing')continue;
+            const trade=trades.get(tradeId);
+            if(!trade||submission.kind!=='existing'||['已取消','已完成'].includes(trade.status))continue;
             const timestamp=submissionTime(submission);
-            const prev=newest.get(tradeId);
-            if(!prev||timestamp>prev.timestamp)newest.set(tradeId,{doc,submission,timestamp,ambiguous:false});
-            else if(timestamp===prev.timestamp&&doc.id!==prev.doc.id)prev.ambiguous=true;
+            if(timestamp&&timestamp<=(trade.receivedWebsiteAt||0))continue;
+            if(!pending.has(tradeId))pending.set(tradeId,[]);
+            pending.get(tradeId).push({doc,submission,timestamp});
           }
           let updated=0,review=0;
-          for(const [tradeId,entry] of newest){
-            const trade=trades.get(tradeId);
-            if(['已取消','已完成'].includes(trade.status))continue;
-            if(entry.timestamp<=(trade.receivedWebsiteAt||0))continue;
-            const owner=owners.get(tradeId);
-            const items=parseReceivedSubmission(entry.submission);
-            if(entry.ambiguous||!entry.timestamp||!isSubmissionOwner(entry.submission,owner)||!items||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(entry.submission.photo||'')){
-              review++;continue;
+          for(const [tradeId,entries] of pending){
+            const trade=trades.get(tradeId),owner=owners.get(tradeId);
+            entries.sort((a,b)=>a.timestamp-b.timestamp||a.doc.id.localeCompare(b.doc.id));
+            let changed=false;
+            for(let i=0;i<entries.length;i++){
+              const entry=entries[i],items=parseReceivedSubmission(entry.submission);
+              const ambiguous=(i>0&&entries[i-1].timestamp===entry.timestamp)||(i+1<entries.length&&entries[i+1].timestamp===entry.timestamp);
+              if(ambiguous||!entry.timestamp||!isSubmissionOwner(entry.submission,owner)||!items||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(entry.submission.photo||'')){
+                review+=entries.length-i;
+                break;
+              }
+              trade.receiveItems=mergeReceivedItems(tradeReceived(trade),items);
+              trade.receivedWebsiteSubmissionId=entry.doc.id;
+              trade.receivedWebsiteAt=entry.timestamp;
+              changed=true;
             }
-            // Treat each website submission as a complete received-item list, not an extra delivery.
-            trade.receiveItems=items;
-            trade.receivedWebsiteSubmissionId=entry.doc.id;
-            trade.receivedWebsiteAt=entry.timestamp;
-            updated++;
+            if(changed)updated++;
           }
           if(!updated)return {updated,review};
           // Do not replace local changes or an open editor while the snapshot is being prepared.
@@ -354,7 +374,7 @@ if (!dataApiReady) {
           const syncCell=row.insertCell();
           const received=parseReceivedSubmission(submission);
           if(returning&&record&&received&&!['已取消','已完成'].includes(record.status)){
-            if(record.receivedWebsiteSubmissionId===doc.id&&receivedSignature(tradeReceived(record))===receivedSignature(received)){
+            if(record.receivedWebsiteSubmissionId===doc.id&&submissionIncluded(tradeReceived(record),received)){
               syncCell.textContent='已同步 ✓';
             }else{
               const sync=document.createElement('button');
