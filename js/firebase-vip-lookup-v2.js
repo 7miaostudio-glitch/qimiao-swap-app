@@ -83,13 +83,27 @@ if (!dataApiReady) {
     const invitePanel=document.createElement('section');
     invitePanel.className='panel';
     invitePanel.innerHTML=`<h3 data-roster-summary>Big Bang 互换名单</h3>
-      <p>找到对方 → 生成 4 位 PIN → 复制链接和 PIN，再私发给对方。</p>
+      <p>找到对方，点「生成登录链接」，再点「复制链接和 PIN」私发给对方。</p>
       <p role="status" data-invite-status></p>
+      <label>找互换对象<input type="search" data-guest-search placeholder="输入名字、IG 或号码"></label>
+      <p data-no-guests hidden>找不到符合的互换记录。</p>
       <ul data-existing-roster></ul>
-      <details><summary>已设置的登录</summary><ul data-invite-list></ul></details>`;
+      <details><summary>旧登录资料</summary><ul data-invite-list></ul></details>`;
     document.querySelector('#vipCode h2').after(invitePanel);
     const inviteStatus=invitePanel.querySelector('[data-invite-status]');
     const freshPins=new Map();
+    const guestSearch=invitePanel.querySelector('[data-guest-search]');
+    function filterGuestRows(){
+      const query=guestSearch.value.trim().toLowerCase();
+      const rows=invitePanel.querySelectorAll('[data-existing-roster] > li');
+      let shown=0;
+      for(const row of rows){
+        row.hidden=!row.dataset.searchText.includes(query);
+        if(!row.hidden)shown++;
+      }
+      invitePanel.querySelector('[data-no-guests]').hidden=!query||shown>0;
+    }
+    guestSearch.addEventListener('input',filterGuestRows);
     function showGuestAccess(actions,recipient,code,pin){
       actions.replaceChildren();
       const status=document.createElement('span');
@@ -154,28 +168,33 @@ if (!dataApiReady) {
       const invites=new Map(snap.docs.map(doc=>[doc.id,doc.data()]));
       const roster=invitePanel.querySelector('[data-existing-roster]');
       roster.replaceChildren();
-      let linkedCount=0;
       const trades=bigBangTrades(window.getAppDb());
       for(const trade of trades){
         const tradeId=String(trade.id);
         const uid=links.get(tradeId)||requestOwners.get(tradeId);
         const invite=invites.get(uid);
-        if(uid)linkedCount++;
         const row=document.createElement('li');
         const recipient=String(trade.person||trade.account||'未填写');
         const account=trade.account&&trade.account!==recipient?' · '+trade.account:'';
         row.textContent=recipient+account+' · '+trade.status+' ';
+        row.dataset.searchText=(recipient+account).toLowerCase();
         const actions=document.createElement('span');
         if(invite&&(invite.kind==='name'||invite.number)){
           showGuestAccess(actions,invite.recipient,invite.code,freshPins.get(uid));
         }else if(uid){
-          actions.textContent='已关联';
+          if(invite?.code){
+            const previous=document.createElement('span');
+            previous.textContent='旧邀请码：'+formatInviteCode(invite.code)+'（用原来的 PIN 登录）';
+            actions.append(previous);
+          }else{
+            actions.textContent='请用原来的账号登录';
+          }
         }else{
           const pinButton=document.createElement('button');
           pinButton.type='button';
           pinButton.className='btn alt';
-          pinButton.textContent='生成 4 位 PIN';
-          pinButton.setAttribute('aria-label','为 '+recipient+' 生成 4 位 PIN');
+          pinButton.textContent='生成登录链接';
+          pinButton.setAttribute('aria-label','为 '+recipient+' 生成登录链接');
           pinButton.onclick=()=>setupGuestLogin(tradeId,recipient,pinButton,actions);
           actions.append(pinButton);
         }
@@ -183,7 +202,8 @@ if (!dataApiReady) {
         roster.append(row);
       }
       invitePanel.querySelector('[data-roster-summary]').textContent=
-        'Big Bang 互换同步名单 · '+trades.length+' 条 · '+linkedCount+' 条已关联';
+        'Big Bang 互换名单 · '+trades.length+' 条';
+      filterGuestRows();
     }
     let settingGuestLogin=false;
     async function setupGuestLogin(tradeId,recipient,button,actions){
@@ -194,7 +214,7 @@ if (!dataApiReady) {
       button.disabled=true;
       const inlineStatus=document.createElement('span');
       inlineStatus.setAttribute('role','status');
-      inlineStatus.textContent=' 正在生成…';
+      inlineStatus.textContent=' 正在生成链接和 PIN…';
       actions.append(inlineStatus);
       try{
         assertSession(s);
@@ -263,7 +283,7 @@ if (!dataApiReady) {
         let next=links.filter(x=>validUid(x.uid)&&typeof x.tradeId==='string');
         if(change){
           if(!bigBangTrades(data).some(t=>String(t.id)===change.tradeId))throw Error('未找到交换记录');
-          if(change.invite&&(change.tradeId.startsWith('vip-')||next.some(link=>link.tradeId===change.tradeId)))throw Error('此记录已关联，请刷新名单');
+          if(change.invite&&(change.tradeId.startsWith('vip-')||next.some(link=>link.tradeId===change.tradeId)))throw Error('这位互换对象已有登录方式，请刷新名单查看');
           next=next.filter(x=>x.tradeId!==change.tradeId);
           if(change.uid)next.push({tradeId:change.tradeId,uid:change.uid});
         }
@@ -284,7 +304,7 @@ if (!dataApiReady) {
         if(!tradeId||(!revoke&&!validUid(uid)))throw Error('请选择记录并填写已核实的 Firebase UID');
         if(!confirm(revoke?'确定解除选中记录的 VIP 关联？':'确定此账号属于这位互换对象，并允许对方查看选中记录？'))return;
         await enqueue(async()=>{assertSession(s);const raw=encode(window.getAppDb());if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料');await syncLookup(s,raw,{tradeId,uid:revoke?'':uid});});
-        lookupStatus(revoke?'已解除 VIP 关联':'VIP 私人记录已关联');
+        lookupStatus(revoke?'已移除这笔互换的旧登录方式':'此账号现在可以查看选中的互换记录');
         await refreshRequests();
       }catch(e){lookupStatus('私人查询设置失败：'+e.message)}
     };
