@@ -183,7 +183,7 @@ if (!dataApiReady) {
     const invitePanel=document.createElement('section');
     invitePanel.className='panel';
     invitePanel.innerHTML=`<h3 data-roster-summary>Big Bang 互换名单</h3>
-      <p>找到对方，点「生成登录链接」，再点「复制完整通知」，即可私发给对方。PIN 仅在本次登录期间显示，请及时复制。</p>
+      <p>找到对方，点「生成登录链接」，完整通知将自动弹出，点「复制完整通知」即可私发。PIN 仅在本次登录期间显示，请及时复制。</p>
       <p role="status" data-invite-status></p>
       <label>找互换对象<input type="search" data-guest-search placeholder="输入名字、IG 或号码"></label>
       <p data-no-guests hidden>找不到符合的互换记录。</p>
@@ -203,6 +203,54 @@ if (!dataApiReady) {
       invitePanel.querySelector('[data-no-guests]').hidden=!query||shown>0;
     }
     guestSearch.addEventListener('input',filterGuestRows);
+    function openGuestNotice(recipient,code,pin){
+      if(!pin)return;
+      document.querySelector('#guestNoticeDialog')?.remove();
+      const dialog=document.createElement('dialog');
+      dialog.id='guestNoticeDialog';
+      dialog.setAttribute('aria-label','互换专属通知');
+      dialog.style.cssText='width:min(92vw,480px);max-height:85vh;overflow:auto;box-sizing:border-box;border:1px solid #e5c7c7;border-radius:16px;padding:20px;background:Canvas;color:CanvasText;';
+      const title=document.createElement('h3');
+      title.textContent='互换专属通知';
+      const note=document.createElement('p');
+      note.textContent='已生成 '+recipient+' 的专属链接及 PIN，可直接复制发送。';
+      const area=document.createElement('textarea');
+      area.setAttribute('aria-label','完整通知');
+      area.readOnly=true;
+      area.rows=14;
+      area.style.cssText='width:100%;box-sizing:border-box;resize:vertical;font-size:16px;line-height:1.5;';
+      area.value="姐妹你好～💛 请通过专属链接及 PIN 登录互换网页，并确认：\n\n✅ 互换物料及数量\n✅ 联系方式\n✅ 互换日期及方式\n📸 必须上传物料实拍图，不接受设计图。\n\n如资料有误，请私信我修改。请勿分享专属链接及 PIN 哦！👑\n\n姓名："+recipient+'\nPIN：'+pin+'\n专属链接：\n'+inviteUrl(recipient,code);
+      const buttons=document.createElement('div');
+      buttons.className='row';
+      buttons.style.marginTop='12px';
+      const copy=document.createElement('button');
+      copy.type='button';
+      copy.className='btn';
+      copy.textContent='复制完整通知';
+      const close=document.createElement('button');
+      close.type='button';
+      close.className='btn alt';
+      close.textContent='关闭';
+      const status=document.createElement('p');
+      status.setAttribute('role','status');
+      copy.onclick=async()=>{
+        try{
+          await navigator.clipboard.writeText(area.value);
+          status.textContent='已复制，可以直接发送给对方。';
+          copy.textContent='已复制 ✓';
+        }catch{
+          area.focus();
+          area.select();
+          status.textContent='自动复制失败，请手动复制已选中的文字。';
+        }
+      };
+      close.onclick=()=>dialog.close();
+      dialog.addEventListener('close',()=>{area.value='';dialog.remove();},{once:true});
+      buttons.append(copy,close);
+      dialog.append(title,note,area,buttons,status);
+      document.body.append(dialog);
+      dialog.showModal();
+    }
     function showGuestAccess(actions,recipient,code,pin){
       actions.replaceChildren();
       const status=document.createElement('span');
@@ -229,13 +277,7 @@ if (!dataApiReady) {
         copyNotice.type='button';
         copyNotice.className='btn';
         copyNotice.textContent='复制完整通知';
-        copyNotice.onclick=async()=>{
-          const message="姐妹你好～💛 请通过专属链接及 PIN 登录互换网页，并确认：\n\n✅ 互换物料及数量\n✅ 联系方式\n✅ 互换日期及方式\n📸 必须上传物料实拍图，不接受设计图。\n\n如资料有误，请私信我修改。请勿分享专属链接及 PIN 哦！👑\n\n姓名："+recipient+'\nPIN：'+pin+'\n专属链接：\n'+inviteUrl(recipient,code);
-          try{
-            await navigator.clipboard.writeText(message);
-            status.textContent=' 已复制完整通知';
-          }catch{status.textContent=' 复制失败，请重试';}
-        };
+        copyNotice.onclick=()=>openGuestNotice(recipient,code,pin);
         actions.append(' ',copyNotice);
       }
       actions.append(status);
@@ -319,6 +361,7 @@ if (!dataApiReady) {
         });
         freshPins.set(result.user.uid,pin);
         showGuestAccess(actions,recipient,code,pin);
+        openGuestNotice(recipient,code,pin);
         await refreshRequests().catch(()=>{inviteStatus.textContent='登录已设置，名单刷新失败。';});
       }catch(error){
         inlineStatus.textContent=' 生成失败：'+error.message;
