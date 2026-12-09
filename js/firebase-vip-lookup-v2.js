@@ -85,11 +85,11 @@ if (!dataApiReady) {
       <label>申请类型<select data-intake-filter>
         <option value="">全部</option><option value="new">新互换申请</option><option value="existing">旧用户补交物料</option>
       </select></label>
-      <button class="btn alt" type="button" data-intake-reload>刷新名单</button>
+      <button class="btn alt" type="button" data-intake-reload>刷新名单</button><p class="note">旧用户补交的物料可同步到原互换记录的「我收到的物料」。请核对对象及新旧物料后确认；不会修改你送出的物料、库存或互换状态。</p>
       <p data-intake-message role="status"></p>
       <div style="overflow-x:auto">
         <table aria-label="网站互换汇总" style="width:100%;min-width:680px;border-spacing:12px 8px;text-align:left">
-          <thead><tr><th scope="col">互换对象</th><th scope="col">类型</th><th scope="col">联系方式／IG</th><th scope="col">方式／日期</th><th scope="col">对方给我的物料</th><th scope="col">照片</th><th scope="col">提交时间</th></tr></thead>
+          <thead><tr><th scope="col">互换对象</th><th scope="col">类型</th><th scope="col">联系方式／IG</th><th scope="col">方式／日期</th><th scope="col">对方给我的物料</th><th scope="col">照片</th><th scope="col">提交时间</th><th scope="col">同步到原记录</th></tr></thead>
           <tbody data-intake-rows></tbody>
         </table>
       </div>
@@ -110,6 +110,61 @@ if (!dataApiReady) {
       }
       intakeMessage.textContent=visible?'显示 '+visible+' 笔'+(intakeMore.hidden?'':'（可查看更多）')
         :intakeMore.hidden?'暂无符合的提交。':'已加载的提交中没有符合的记录，可查看更多。';
+    }
+    function parseReceivedSubmission(submission){
+      if(typeof submission.item!=='string'||!Number.isSafeInteger(submission.qty)||submission.qty<1)return null;
+      let pairs;
+      try{pairs=submission.item.startsWith('items:')?JSON.parse(submission.item.slice(6)):[[submission.item,submission.qty]];}catch{return null;}
+      if(!Array.isArray(pairs)||!pairs.length||pairs.length>100||!pairs.every(p=>Array.isArray(p)&&typeof p[0]==='string'&&p[0].trim()&&p[0].length<=500&&Number.isSafeInteger(p[1])&&p[1]>0))return null;
+      if(pairs.reduce((sum,p)=>sum+p[1],0)!==submission.qty)return null;
+      return pairs.map(([name,qty])=>({name:name.trim(),qty}));
+    }
+    function receivedSignature(items){return JSON.stringify(items.map(i=>[String(i.name||'').trim(),Number(i.qty)||0]));}
+    function receivedSummary(items){return items.length?items.map(i=>i.name+' × '+i.qty).join('、'):'未填写';}
+    function tradeReceived(t){return Array.isArray(t.receiveItems)?t.receiveItems:t.receive?[{name:t.receive,qty:t.receiveQty}]:[];}
+    let applyingIntake=false;
+    async function applyReceivedSubmission(docId,tradeId,shownItems,button){
+      if(applyingIntake)return;
+      const s=session;
+      const root=document.querySelector('main'),nav=document.querySelector('nav');
+      applyingIntake=true;button.disabled=true;
+      try{
+        assertSession(s);
+        if(!s.vip)throw Error('请先启用 VIP 同步');
+        const current=bigBangTrades(window.getAppDb()).find(t=>String(t.id)===tradeId);
+        if(!current||['已取消','已完成'].includes(current.status))throw Error('找不到可更新的原互换记录，或记录已结束');
+        const prior=receivedSignature(tradeReceived(current));
+        if(!confirm('请确认这是 '+current.person+' 的物料。\n\n原记录：'+receivedSummary(tradeReceived(current))+'\n网站提交：'+receivedSummary(shownItems)+'\n\n确认后仅更新「我收到的物料」，不会更改送出物料或库存。'))return;
+        root.inert=true;nav.inert=true;connectButton.disabled=true;
+        await enqueue(async()=>{
+          assertSession(s);
+          const latest=await dbSdk.getDoc(dbSdk.doc(intakeCollection,docId));
+          const submission=latest.exists()?latest.data():null;
+          const items=submission&&parseReceivedSubmission(submission);
+          if(!items||submission.kind!=='existing'||String(submission.tradeId)!==tradeId||receivedSignature(items)!==receivedSignature(shownItems))throw Error('网站提交已变化，请刷新名单重新核对');
+          if(!/^data:image\\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(submission.photo||''))throw Error('未找到物料照片，请对方补交后再同步');
+          const raw=encode(window.getAppDb());
+          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料，请重新连接后重试');
+          const data=JSON.parse(raw);
+          const trade=bigBangTrades(data).find(t=>String(t.id)===tradeId);
+          if(!trade||['已取消','已完成'].includes(trade.status)||receivedSignature(tradeReceived(trade))!==prior)throw Error('原互换记录已变化，请刷新后重新核对');
+          const submittedAt=submission.createdAt?.toMillis?.()||0;
+          if(trade.receivedWebsiteAt&&submittedAt<trade.receivedWebsiteAt)throw Error('已有更新的网站物料记录，不可用旧提交覆盖');
+          trade.receiveItems=items;
+          trade.receivedWebsiteSubmissionId=docId;
+          trade.receivedWebsiteAt=submittedAt;
+          const nextRaw=encode(data);
+          await writeSnapshot(s,nextRaw);
+          window.setAppDb(data);
+          try{localStorage.setItem(cacheKey,encode(window.getAppDb()));}catch{uiStatus('云端已保存，但本机缓存空间不足。请重新连接。');}
+          window.render();
+          try{await publishCatalogue(s,nextRaw);}catch(e){lookupStatus('已保存收到物料；VIP 网页回传失败：'+e.message);}
+        });
+        button.textContent='已同步 ✓';
+        uiStatus('收到的物料已同步到原互换记录');
+        await loadIntake();
+      }catch(e){alert('同步失败：'+e.message);}
+      finally{root.inert=false;nav.inert=false;connectButton.disabled=false;button.disabled=false;applyingIntake=false;}
     }
     async function loadIntake(append=false){
       if(intakeLoading)return;
@@ -168,6 +223,19 @@ if (!dataApiReady) {
             photo.append(details);
           }else photo.textContent='—';
           row.insertCell().textContent=submission.createdAt?.toDate?intakeDateFormat.format(submission.createdAt.toDate()):'—';
+          const syncCell=row.insertCell();
+          const received=parseReceivedSubmission(submission);
+          if(returning&&record&&received&&!['已取消','已完成'].includes(record.status)){
+            if(record.receivedWebsiteSubmissionId===doc.id&&receivedSignature(tradeReceived(record))===receivedSignature(received)){
+              syncCell.textContent='已同步 ✓';
+            }else{
+              const sync=document.createElement('button');
+              sync.type='button';sync.className='btn alt';
+              sync.textContent='同步收到物料';
+              sync.onclick=()=>applyReceivedSubmission(doc.id,String(record.id),received,sync);
+              syncCell.append(sync);
+            }
+          }else syncCell.textContent=returning?'待核对／记录已结束':'待建立互换记录';
         }
         intakeCursor=snap.docs.at(-1)||null;
         intakeMore.hidden=snap.size<pageSize;
