@@ -116,9 +116,25 @@ if (!dataApiReady) {
             :submission.name+' · 新互换申请';
           card.append(title);
           const details=document.createElement('p');
-          details.textContent=[submission.contact,submission.ig,submission.method,submission.date,
-            submission.item+' × '+submission.qty].filter(Boolean).join(' · ');
-          card.append(details);
+          details.textContent=[submission.contact,submission.ig,submission.method,submission.date].filter(Boolean).join(' · ');
+          if(details.textContent)card.append(details);
+          let items=[[submission.item,submission.qty]];
+          if(typeof submission.item==='string'&&submission.item.startsWith('items:')){
+            try{
+              const decoded=JSON.parse(submission.item.slice(6));
+              if(Array.isArray(decoded)&&decoded.length&&decoded.every(item=>Array.isArray(item)&&typeof item[0]==='string'&&Number.isInteger(item[1])&&item[1]>0))items=decoded;
+            }catch{}
+          }
+          const itemList=document.createElement('ul');
+          for(const [name,count] of items){
+            const row=document.createElement('li');
+            row.textContent=name+' × '+count;
+            itemList.append(row);
+          }
+          card.append(itemList);
+          const total=document.createElement('p');
+          total.textContent='物料总数：'+submission.qty;
+          card.append(total);
           if(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(submission.photo)){
             const image=document.createElement('img');
             image.src=submission.photo;
