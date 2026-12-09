@@ -68,8 +68,8 @@
         <section id="trades" class="hidden">
             <div class="sectionTitle">
                 <h2>交换记录 💌</h2><button class="btn" onclick="openTrade()">＋ 新增</button>
-            </div><input class="search" id="tradeSearch" placeholder="🔎 搜索对方账号 / 物料" oninput="render()">
-            <div id="tradeList"></div>
+            </div><input class="search" id="tradeSearch" placeholder="🔎 搜索对方账号 / 物料" oninput="document.getElementById('tradeListDisclosure').open=true;render()">
+            <details class="panel" id="tradeListDisclosure"><summary style="font-weight:800;cursor:pointer;padding:8px 0">交换记录名单</summary><div id="tradeList" style="margin-top:10px"></div></details>
             <div id="tradeForm" class="panel hidden">
                 <h2 id="tradeFormTitle">新增交换</h2><input type="hidden" id="tradeId">
                 <fieldset class="fieldGroup"><legend>必填信息</legend>
