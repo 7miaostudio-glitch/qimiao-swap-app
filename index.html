@@ -176,10 +176,11 @@
         <section id="report" class="hidden">
             <h2>自动统计 📊</h2>
             <div id="reportList" class="reportGrid"></div>
-            <div class="panel">
-                <h2>收到的物料</h2>
+            <details class="panel" id="receivedDisclosure">
+                <summary id="receivedSummary" style="font-weight:800;cursor:pointer;padding:8px 0">收到的物料</summary>
+                <p class="note" style="margin:8px 0">按物料数量从多到少排列</p>
                 <div id="receivedList" class="reportGrid"></div>
-            </div>
+            </details>
             <div class="panel">
                 <h2>数据备份与恢复</h2>
                 <p class="note">数据会同步到 Firebase；本机也保留一份缓存。首次使用请配置 Firebase、启用 Google 登录并创建 Firestore。登录同一 Google 账号即可在各设备同步。照片与记录分块同步到 Firestore。</p>
