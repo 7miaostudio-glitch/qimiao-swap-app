@@ -82,12 +82,10 @@ if (!dataApiReady) {
     const intakeInbox=document.createElement('details');
     intakeInbox.className='panel';
     intakeInbox.innerHTML=`<summary style="font-weight:800">网站互换汇总</summary>
-      <button class="btn" type="button" data-intake-sync-all style="display:block;width:100%;margin:14px 0 10px;padding:14px 18px;font-size:18px;font-weight:800;line-height:1.4;border:2px solid currentColor">⟳ 全部同步 / SYNC ALL</button>
-      <p class="note">一键检查全部旧用户的网站提交（包括未显示在当前页面的记录），自动同步有效物料；异常记录保留核对。</p>
       <label>申请类型<select data-intake-filter>
         <option value="">全部</option><option value="new">新互换申请</option><option value="existing">旧用户补交物料</option>
       </select></label>
-      <button class="btn alt" type="button" data-intake-reload>刷新名单</button><p class="note">旧用户补交的物料会自动合并到原互换记录的「我收到的物料」，保留旧物料，更新相同名称的数量。无法核对归属或格式的提交保留手动核对，不修改送出物料、库存或互换状态。照片留在 BIGBANG 网站，不复制到原互换记录，也不会阻碍物料同步。</p><p role="status" data-auto-received style="font-weight:700">自动同步尚未连接。</p>
+      <button class="btn alt" type="button" data-intake-reload>刷新名单</button><p class="note">旧用户补交的物料会自动合并到原互换记录的「我收到的物料」，保留旧物料，更新相同名称的数量。无法核对归属或格式的提交保留手动核对，不修改送出物料、库存或互换状态。照片留在 BIGBANG 网站，不复制到原互换记录，也不会阻碍物料同步。</p>
       <p data-intake-message role="status"></p>
       <div style="overflow-x:auto">
         <table aria-label="网站互换汇总" style="width:100%;min-width:680px;border-spacing:12px 8px;text-align:left">
@@ -96,7 +94,12 @@ if (!dataApiReady) {
         </table>
       </div>
       <button class="btn alt" type="button" data-intake-more hidden>查看更多</button>`;
-    document.querySelector('#vipCode h2').after(intakeInbox);
+    const syncAllPanel=document.createElement('div');
+    syncAllPanel.className='panel';
+    syncAllPanel.innerHTML=`<button class="btn" type="button" data-intake-sync-all style="display:block;width:100%;margin:14px 0 10px;padding:14px 18px;font-size:18px;font-weight:800;line-height:1.4;border:2px solid currentColor">⟳ 全部同步 / SYNC ALL</button>
+      <p class="note">一键检查全部旧用户的网站提交（包括未显示在当前页面的记录），自动同步有效物料；异常记录保留核对。</p>
+      <p role="status" data-auto-received style="font-weight:700">自动同步尚未连接。</p>`;
+    document.querySelector('#vipCode h2').after(syncAllPanel,intakeInbox);
     const intakeCollection=dbSdk.collection(eventRef,'materialIntake');
     const intakeMessage=intakeInbox.querySelector('[data-intake-message]');
     const intakeList=intakeInbox.querySelector('[data-intake-rows]');
@@ -199,8 +202,8 @@ if (!dataApiReady) {
       }catch(e){alert('同步失败：'+e.message);}
       finally{root.inert=false;nav.inert=false;connectButton.disabled=false;button.disabled=false;applyingIntake=false;}
     }
-    const autoReceivedStatus=intakeInbox.querySelector('[data-auto-received]');
-    const syncAllButton=intakeInbox.querySelector('[data-intake-sync-all]');
+    const autoReceivedStatus=syncAllPanel.querySelector('[data-auto-received]');
+    const syncAllButton=syncAllPanel.querySelector('[data-intake-sync-all]');
     let autoReceivedReviewReasons=new Map();
     let autoReceivedUnsubscribe=null,autoReceivedTimer=null,autoReceivedSession=null,autoReceivedDocs=null,autoReceivedBusy=false;
     function stopAutoReceived(){
@@ -242,6 +245,7 @@ if (!dataApiReady) {
         assertSession(s);
         if(!s.vip||auth.currentUser.isAnonymous)throw Error('请先登录管理员 Google 账号并启用 VIP 同步');
         startAutoReceived(s);
+        intakeInbox.open=true;
         autoReceivedStatus.textContent='全部同步：正在从 Firebase 获取最新物料…';
         const snap=await dbSdk.getDocsFromServer(dbSdk.query(intakeCollection,dbSdk.where('kind','==','existing')));
         assertSession(s);
@@ -456,7 +460,7 @@ if (!dataApiReady) {
       <label>找互换对象<input type="search" data-guest-search placeholder="输入名字、IG 或号码"></label>
       <p data-no-guests hidden>找不到符合的互换记录。</p>
       <ul data-existing-roster></ul>`;
-    document.querySelector('#vipCode h2').after(invitePanel);
+    intakeInbox.after(invitePanel);
     const inviteStatus=invitePanel.querySelector('[data-invite-status]');
     const freshPins=new Map();
     const guestSearch=invitePanel.querySelector('[data-guest-search]');
