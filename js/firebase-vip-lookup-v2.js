@@ -145,7 +145,11 @@ if (!dataApiReady) {
         link.textContent='用于关联旧记录';
         link.onclick=()=>{
           populateLookup();
-          document.getElementById('vipLookupUid').value=d.id;
+          const uidInput=document.getElementById('vipLookupUid');
+          uidInput.value=d.id;
+          const oldLogin=uidInput.closest('details');
+          if(oldLogin)oldLogin.open=true;
+          document.getElementById('vipLookupTrade').focus();
           lookupStatus('请选择 '+recipient+' 的互换记录，再确认关联。');
         };
         row.append(link);
