@@ -744,6 +744,7 @@ if (!dataApiReady) {
       if(!folder)return [];
       return data.trades.filter(t=>t.folderId===folder.id&&ids.has(String(t.id))).map(t=>({
         id:String(t.id),status:String(t.status||''),date:String(t.date||''),
+        name:String(t.person||'').trim(),
         contact:[t.phone&&'电话：'+String(t.phone).trim(),t.wechat&&'微信：'+String(t.wechat).trim()].filter(Boolean).join(' · '),
         ig:String(t.account||'').trim(),
         give:(Array.isArray(t.giveItems)?t.giveItems:t.stockId?[{stockId:t.stockId,qty:t.qty}]:[]).map(i=>({name:String(data.stocks.find(s=>s.id===i.stockId)?.name||'已删除物料'),qty:Math.max(0,Math.floor(Number(i.qty)||0))})),
