@@ -497,7 +497,15 @@ if (!dataApiReady) {
       <p>找到对方，点「生成登录链接」，完整通知将自动弹出，点「复制完整通知」即可私发。PIN 仅在本次登录期间显示，请及时复制。</p>
       <p role="status" data-invite-status></p>
       <label>找互换对象<input type="search" data-guest-search placeholder="输入名字、IG 或号码"></label>
+      <div class="row" style="flex-wrap:wrap;gap:10px">
+        <label>交换日期<select data-guest-filter="date"><option value="">全部日期</option></select></label>
+        <label>交换方式<select data-guest-filter="method"><option value="">全部方式</option></select></label>
+        <label>互换状态<select data-guest-filter="tradeStatus"><option value="">全部状态</option></select></label>
+        <label>登录进度<select data-guest-filter="loginStatus"><option value="">全部进度</option></select></label>
+      </div>
       <label><input type="checkbox" style="width:auto" data-guest-no-photo disabled> 只看未上传照片</label>
+      <button type="button" class="btn alt" data-guest-reset>重置筛选</button>
+      <p role="status" data-guest-count></p>
       <p data-no-guests hidden>找不到符合的互换记录。</p>
       <ul data-existing-roster></ul>`;
     intakeInbox.after(invitePanel);
@@ -505,6 +513,16 @@ if (!dataApiReady) {
     const freshPins=new Map();
     const guestSearch=invitePanel.querySelector('[data-guest-search]');
     const withoutPhoto=invitePanel.querySelector('[data-guest-no-photo]');
+    const guestFilters=[...invitePanel.querySelectorAll('[data-guest-filter]')];
+    const guestCount=invitePanel.querySelector('[data-guest-count]');
+    function resetGuestFilters(){
+      guestSearch.value='';
+      withoutPhoto.checked=false;
+      for(const select of guestFilters)select.value='';
+      filterGuestRows();
+    }
+    invitePanel.querySelector('[data-guest-reset]').onclick=resetGuestFilters;
+    for(const select of guestFilters)select.onchange=filterGuestRows;
     function updateGuestPhotoStatuses(){
       withoutPhoto.disabled=!uploadedPhotoKeys;
       for(const row of invitePanel.querySelectorAll('[data-existing-roster] > li')){
@@ -538,9 +556,7 @@ if (!dataApiReady) {
           await refreshRequests();
           window.go('vipCode');
           invitePanel.open=true;
-          guestSearch.value='';
-          withoutPhoto.checked=false;
-          filterGuestRows();
+          resetGuestFilters();
           const row=[...invitePanel.querySelectorAll('[data-existing-roster] > li')].find(item=>item.dataset.tradeId===String(id));
           if(!row)throw Error('名单还没更新，请刷新后重试');
           row.scrollIntoView({block:'center'});
@@ -552,12 +568,17 @@ if (!dataApiReady) {
     function filterGuestRows(){
       const query=guestSearch.value.trim().toLowerCase();
       const rows=invitePanel.querySelectorAll('[data-existing-roster] > li');
+      const activeFilters=guestFilters.filter(select=>select.value);
+      const onlyWithoutPhoto=withoutPhoto.checked&&!withoutPhoto.disabled;
       let shown=0;
       for(const row of rows){
-        row.hidden=!row.dataset.searchText.includes(query)||(withoutPhoto.checked&&!withoutPhoto.disabled&&row.dataset.hasPhoto==='yes');
+        row.hidden=!row.dataset.searchText.includes(query)||
+          (onlyWithoutPhoto&&row.dataset.hasPhoto==='yes')||
+          activeFilters.some(select=>row.dataset[select.dataset.guestFilter]!==select.value);
         if(!row.hidden)shown++;
       }
-      invitePanel.querySelector('[data-no-guests]').hidden=!(query||(withoutPhoto.checked&&!withoutPhoto.disabled))||shown>0;
+      guestCount.textContent='显示 '+shown+' / '+rows.length+' 条';
+      invitePanel.querySelector('[data-no-guests]').hidden=shown>0;
     }
     guestSearch.addEventListener('input',filterGuestRows);
     function openGuestNotice(recipient,code,pin){
@@ -660,6 +681,9 @@ if (!dataApiReady) {
         row.textContent=recipient+account+' · '+trade.status+' ';
         row.dataset.searchText=(recipient+account).toLowerCase();
         row.dataset.tradeId=tradeId;
+        row.dataset.date=trade.date||'日期待定';
+        row.dataset.method=trade.method||'方式待定';
+        row.dataset.tradeStatus=trade.status||'状态待定';
         row.dataset.photoKey=JSON.stringify([tradeId,uid]);
         row.dataset.loginStatus=invite&&(invite.kind==='name'||invite.number)?'已生成链接':uid?'已有登录方式':'待发链接';
         const progress=document.createElement('strong');
@@ -690,6 +714,13 @@ if (!dataApiReady) {
       }
       invitePanel.querySelector('[data-roster-summary]').textContent=
         'Big Bang 互换名单 · '+trades.length+' 条';
+      for(const select of guestFilters){
+        const field=select.dataset.guestFilter;
+        const previous=select.value;
+        const choices=[...new Set([...roster.children].map(row=>row.dataset[field]))].sort((a,b)=>a.localeCompare(b,'zh'));
+        select.replaceChildren(select.options[0],...choices.map(value=>new Option(value,value)));
+        if(choices.includes(previous))select.value=previous;
+      }
       updateGuestPhotoStatuses();
     }
     let settingGuestLogin=false;
