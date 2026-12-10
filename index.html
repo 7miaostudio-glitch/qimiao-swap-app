@@ -92,6 +92,17 @@
                     <label>交换日期</label><input id="tradeDate" type="date">
                     <label>备注 / 见面地点</label><textarea id="tradeNote" placeholder="例：演唱会入口 A"></textarea>
                 </fieldset>
+                <details class="fieldGroup" id="packingSop">
+                    <summary>打包 SOP · 数量核对</summary>
+                    <ol>
+                        <li>确认互换对象，按送出清单摆齐物料。</li>
+                        <li>按款式分别清点，填入实点数量。</li>
+                        <li>拍下全部物料，避免拍到地址和联系方式。</li>
+                        <li>核对无误后封包。</li>
+                    </ol>
+                    <div id="packingCounts"></div>
+                    <p id="packingCountStatus" role="status"></p>
+                </details>
                 <div class="row" style="margin-top:14px"><button class="btn" onclick="saveTrade()">保存记录</button><button
                         class="btn alt" onclick="closeTrade()">取消</button></div><button class="btn danger hidden"
                     style="width:100%;margin-top:10px" id="deleteTrade" onclick="deleteTrade()">删除此记录</button>
