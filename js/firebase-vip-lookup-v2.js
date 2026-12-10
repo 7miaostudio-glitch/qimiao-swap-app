@@ -507,7 +507,7 @@ if (!dataApiReady) {
       <button type="button" class="btn alt" data-guest-reset>重置筛选</button>
       <p role="status" data-guest-count></p>
       <p data-no-guests hidden>找不到符合的互换记录。</p>
-      <ul data-existing-roster></ul>`;
+      <div data-existing-roster></div>`;
     intakeInbox.after(invitePanel);
     const inviteStatus=invitePanel.querySelector('[data-invite-status]');
     const freshPins=new Map();
@@ -525,7 +525,7 @@ if (!dataApiReady) {
     for(const select of guestFilters)select.onchange=filterGuestRows;
     function updateGuestPhotoStatuses(){
       withoutPhoto.disabled=!uploadedPhotoKeys;
-      for(const row of invitePanel.querySelectorAll('[data-existing-roster] > li')){
+      for(const row of invitePanel.querySelectorAll('[data-existing-roster] li[data-trade-id]')){
         const hasPhoto=uploadedPhotoKeys?.has(row.dataset.photoKey);
         row.dataset.hasPhoto=hasPhoto?'yes':'no';
         row.querySelector('[data-guest-progress]').textContent=hasPhoto?'已上传照片 ✓':
@@ -557,8 +557,9 @@ if (!dataApiReady) {
           window.go('vipCode');
           invitePanel.open=true;
           resetGuestFilters();
-          const row=[...invitePanel.querySelectorAll('[data-existing-roster] > li')].find(item=>item.dataset.tradeId===String(id));
+          const row=[...invitePanel.querySelectorAll('[data-existing-roster] li[data-trade-id]')].find(item=>item.dataset.tradeId===String(id));
           if(!row)throw Error('名单还没更新，请刷新后重试');
+          row.closest('details[data-guest-group]').open=true;
           row.scrollIntoView({block:'center'});
           row.querySelector('button')?.focus({preventScroll:true});
         }catch(error){quickLinkStatus.textContent='互换已保存。'+error.message+'，同步后可再打开名单。';}
@@ -567,7 +568,7 @@ if (!dataApiReady) {
     });
     function filterGuestRows(){
       const query=guestSearch.value.trim().toLowerCase();
-      const rows=invitePanel.querySelectorAll('[data-existing-roster] > li');
+      const rows=invitePanel.querySelectorAll('[data-existing-roster] li[data-trade-id]');
       const activeFilters=guestFilters.filter(select=>select.value);
       const onlyWithoutPhoto=withoutPhoto.checked&&!withoutPhoto.disabled;
       let shown=0;
@@ -576,6 +577,14 @@ if (!dataApiReady) {
           (onlyWithoutPhoto&&row.dataset.hasPhoto==='yes')||
           activeFilters.some(select=>row.dataset[select.dataset.guestFilter]!==select.value);
         if(!row.hidden)shown++;
+      }
+      const filtering=Boolean(query||onlyWithoutPhoto||activeFilters.length);
+      for(const group of invitePanel.querySelectorAll('[data-guest-group]')){
+        const total=group.querySelectorAll('li[data-trade-id]').length;
+        const count=group.querySelectorAll('li[data-trade-id]:not([hidden])').length;
+        group.hidden=count===0;
+        group.querySelector('[data-group-count]').textContent=filtering?count+' / '+total+' 条':total+' 条';
+        if(filtering&&count)group.open=true;
       }
       guestCount.textContent='显示 '+shown+' / '+rows.length+' 条';
       invitePanel.querySelector('[data-no-guests]').hidden=shown>0;
@@ -669,6 +678,8 @@ if (!dataApiReady) {
       const requestOwners=new Map(requests.map(request=>['vip-'+request.id,request.vipUid]));
       const invites=new Map(snap.docs.map(doc=>[doc.id,doc.data()]));
       const roster=invitePanel.querySelector('[data-existing-roster]');
+      const openGroups=new Set([...roster.querySelectorAll('details[open]')].map(group=>group.dataset.guestGroup));
+      const groups=new Map();
       roster.replaceChildren();
       const trades=bigBangTrades(window.getAppDb());
       for(const trade of trades){
@@ -710,14 +721,33 @@ if (!dataApiReady) {
           actions.append(pinButton);
         }
         row.append(actions);
-        roster.append(row);
+        const groupKey=row.dataset.method==='邮寄'?'邮寄':row.dataset.date;
+        if(!groups.has(groupKey))groups.set(groupKey,[]);
+        groups.get(groupKey).push(row);
+      }
+      const groupOrder=key=>key==='邮寄'?1:key==='日期待定'?2:0;
+      const dayNames=new Map([['2027-01-09','Day 1 · 2027-01-09'],['2027-01-10','Day 2 · 2027-01-10']]);
+      for(const [key,rows] of [...groups].sort(([a],[b])=>groupOrder(a)-groupOrder(b)||a.localeCompare(b))){
+        const group=document.createElement('details');
+        group.dataset.guestGroup=key;
+        group.open=openGroups.has(key);
+        group.style.cssText='border-top:1px solid #d5dedd;padding:8px 0';
+        const title=document.createElement('summary');
+        title.style.cssText='cursor:pointer;font-weight:700;padding:4px 0';
+        const count=document.createElement('small');
+        count.dataset.groupCount='';
+        title.append(dayNames.get(key)||key,' · ',count);
+        const list=document.createElement('ul');
+        list.append(...rows);
+        group.append(title,list);
+        roster.append(group);
       }
       invitePanel.querySelector('[data-roster-summary]').textContent=
         'Big Bang 互换名单 · '+trades.length+' 条';
       for(const select of guestFilters){
         const field=select.dataset.guestFilter;
         const previous=select.value;
-        const choices=[...new Set([...roster.children].map(row=>row.dataset[field]))].sort((a,b)=>a.localeCompare(b,'zh'));
+        const choices=[...new Set([...roster.querySelectorAll('li[data-trade-id]')].map(row=>row.dataset[field]))].sort((a,b)=>a.localeCompare(b,'zh'));
         select.replaceChildren(select.options[0],...choices.map(value=>new Option(value,value)));
         if(choices.includes(previous))select.value=previous;
       }
