@@ -90,6 +90,13 @@
                     <label>交换日期</label><input id="tradeDate" type="date">
                     <label>备注 / 见面地点</label><textarea id="tradeNote" placeholder="例：演唱会入口 A"></textarea>
                 </fieldset>
+                <fieldset id="tradePackingOrders" class="fieldGroup hidden">
+                    <legend>一起打包的订单</legend>
+                    <div id="tradePackingList"></div>
+                    <label for="tradePackingSelect">销售订单</label>
+                    <select id="tradePackingSelect"></select>
+                    <button id="tradePackingAdd" class="btn alt" type="button" onclick="addPackingOrder()">＋ 选已有订单</button>
+                </fieldset>
                 <div class="row" style="margin-top:14px"><button class="btn" onclick="saveTrade()">保存记录</button><button
                         class="btn alt" onclick="closeTrade()">取消</button></div><button class="btn danger hidden"
                     style="width:100%;margin-top:10px" id="deleteTrade" onclick="deleteTrade()">删除此记录</button>
