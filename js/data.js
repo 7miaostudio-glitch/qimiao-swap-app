@@ -103,6 +103,31 @@ function renameFolder() {
     persist();
 }
 
+function deleteCurrentConcert() {
+    const folder = db.folders.find(item => item.id === activeFolderId);
+    if (!folder) return;
+    if (folderStocks().length || folderTrades().length || folderOrders().length) {
+        return alert('这个演唱会还有库存、交换记录或订单，无法删除。');
+    }
+    if (db.folders.length === 1) return alert('请至少保留一个演唱会。');
+    if (!$('tradeForm').classList.contains('hidden') || !$('stockForm').classList.contains('hidden') ||
+        !$('orderForm').classList.contains('hidden')) {
+        return alert('请先保存或关闭正在编辑的记录。');
+    }
+    if (!confirm('确定删除「' + folder.name + '」吗？')) return;
+
+    const previousFolders = db.folders;
+    db.folders = previousFolders.filter(item => item.id !== folder.id);
+    activeFolderId = db.folders[0].id;
+    if (persist()) {
+        localStorage.setItem(FOLDER_KEY, activeFolderId);
+    } else {
+        db.folders = previousFolders;
+        activeFolderId = folder.id;
+        renderFolderSelect();
+    }
+}
+
 function waHref(phone) { let n = String(phone || '').replace(/\D/g, ''); if (n.startsWith('0')) n = '60' + n.slice(1); return 'https://wa.me/' + n }
 
 function safeWebHref(value) { try { const url = new URL(/^https?:\/\//i.test(String(value || '')) ? String(value) : 'https://' + String(value || '')); return ['http:', 'https:'].includes(url.protocol) ? url.href : '' } catch (e) { return '' } }
