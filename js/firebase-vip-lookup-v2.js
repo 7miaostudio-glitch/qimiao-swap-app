@@ -100,7 +100,7 @@ if (!dataApiReady) {
     const intakeList=intakeInbox.querySelector('[data-intake-rows]');
     const intakeMore=intakeInbox.querySelector('[data-intake-more]');
     const intakeFilter=intakeInbox.querySelector('[data-intake-filter]');
-    const intakeDateFormat=new Intl.DateTimeFormat('en-MY',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuala_Lumpur'});
+    const intakeDateFormat=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kuala_Lumpur'});
     let intakeCursor=null,intakeLoading=false,intakeDocuments=[];
     function filterIntakeRows(){
       let visible=0;
@@ -421,7 +421,7 @@ if (!dataApiReady) {
             const row=table.tBodies[0].insertRow();
             row.style.verticalAlign='top';
             row.insertCell().textContent=[submission.contact||record?.phone,submission.ig||record?.account].filter(Boolean).join(' · ')||'—';
-            row.insertCell().textContent=[submission.method||record?.method,submission.date||record?.date].filter(Boolean).join(' · ')||'—';
+            row.insertCell().textContent=[submission.method||record?.method,formatDate(submission.date||record?.date)].filter(Boolean).join(' · ')||'—';
             let items=[[submission.item,submission.qty]];
             if(typeof submission.item==='string'&&submission.item.startsWith('items:')){
               try{
@@ -726,7 +726,7 @@ if (!dataApiReady) {
         groups.get(groupKey).push(row);
       }
       const groupOrder=key=>key==='邮寄'?1:key==='日期待定'?2:0;
-      const dayNames=new Map([['2027-01-09','Day 1 · 2027-01-09'],['2027-01-10','Day 2 · 2027-01-10']]);
+      const dayNames=new Map([['2027-01-09','Day 1 · 09/01/2027'],['2027-01-10','Day 2 · 10/01/2027']]);
       for(const [key,rows] of [...groups].sort(([a],[b])=>groupOrder(a)-groupOrder(b)||a.localeCompare(b))){
         const group=document.createElement('details');
         group.dataset.guestGroup=key;
@@ -736,7 +736,7 @@ if (!dataApiReady) {
         title.style.cssText='cursor:pointer;font-weight:700;padding:4px 0';
         const count=document.createElement('small');
         count.dataset.groupCount='';
-        title.append(dayNames.get(key)||key,' · ',count);
+        title.append(dayNames.get(key)||formatDate(key),' · ',count);
         const list=document.createElement('ul');
         list.append(...rows);
         group.append(title,list);
@@ -748,7 +748,7 @@ if (!dataApiReady) {
         const field=select.dataset.guestFilter;
         const previous=select.value;
         const choices=[...new Set([...roster.querySelectorAll('li[data-trade-id]')].map(row=>row.dataset[field]))].sort((a,b)=>a.localeCompare(b,'zh'));
-        select.replaceChildren(select.options[0],...choices.map(value=>new Option(value,value)));
+        select.replaceChildren(select.options[0],...choices.map(value=>new Option(field==='date'?formatDate(value):value,value)));
         if(choices.includes(previous))select.value=previous;
       }
       updateGuestPhotoStatuses();
