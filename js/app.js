@@ -80,3 +80,66 @@ function renderMailingTrades() {
     sections.push(`<div class="panel"><h2>其他邮寄记录 (${other.length})</h2>${other.map(card).join('') || '<p class="muted">暂无记录</p>'}</div>`);
     $('mailingTradeList').innerHTML = trades.length ? sections.join('') : '<div class="empty">还没有邮寄交换记录 📮</div>';
 }
+
+
+let stockReorderFolder;
+let originalStockOrder = [];
+let draftStockOrder = [];
+
+function openStockReorder() {
+    const stocks = folderStocks();
+    if (stocks.length < 2) return alert('至少需要两款物料才能调整顺序。');
+    stockReorderFolder = activeFolderId;
+    originalStockOrder = stocks.map(stock => stock.id);
+    draftStockOrder = originalStockOrder.slice();
+    renderStockReorder();
+    $('stockReorder').showModal();
+}
+
+function renderStockReorder(focusIndex, direction) {
+    const list = $('stockReorderList');
+    const stocks = new Map(folderStocks().map(stock => [stock.id, stock]));
+    list.innerHTML = draftStockOrder.map((id, index) => {
+        const name = esc(stocks.get(id)?.name || '物料');
+        return `<li style="padding:6px 0"><div class="row" style="justify-content:space-between;gap:8px">
+            <span style="overflow-wrap:anywhere">${name}</span>
+            <span>
+                <button class="btn alt" type="button" data-up aria-label="上移 ${name}" onclick="moveStockReorder(${index},-1)" ${index === 0 ? 'disabled' : ''}>上移</button>
+                <button class="btn alt" type="button" data-down aria-label="下移 ${name}" onclick="moveStockReorder(${index},1)" ${index === draftStockOrder.length - 1 ? 'disabled' : ''}>下移</button>
+            </span>
+        </div></li>`;
+    }).join('');
+    const row = list.children[focusIndex];
+    if (row) {
+        const target = row.querySelector(direction < 0 ? '[data-up]' : '[data-down]');
+        (target.disabled ? row.querySelector('button:not(:disabled)') : target)?.focus();
+    }
+}
+
+function moveStockReorder(index, direction) {
+    const next = index + direction;
+    if (next < 0 || next >= draftStockOrder.length) return;
+    [draftStockOrder[index], draftStockOrder[next]] = [draftStockOrder[next], draftStockOrder[index]];
+    renderStockReorder(next, direction);
+}
+
+function saveStockReorder() {
+    const current = folderStocks();
+    if (activeFolderId !== stockReorderFolder || current.length !== originalStockOrder.length ||
+        current.some((stock, index) => stock.id !== originalStockOrder[index])) {
+        $('stockReorder').close();
+        return alert('物料列表已更新，请重新打开「调整顺序」。');
+    }
+    if (draftStockOrder.every((id, index) => id === originalStockOrder[index])) {
+        $('stockReorder').close();
+        return;
+    }
+    const stocks = new Map(current.map(stock => [stock.id, stock]));
+    const previous = db.stocks;
+    let position = 0;
+    db.stocks = previous.map(stock => stock.folderId === stockReorderFolder
+        ? stocks.get(draftStockOrder[position++])
+        : stock);
+    if (persist()) $('stockReorder').close();
+    else db.stocks = previous;
+}

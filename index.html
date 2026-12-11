@@ -43,9 +43,22 @@
         </section>
         <section id="stock" class="hidden">
             <div class="sectionTitle">
-                <h2>我的物料 📦</h2><button class="btn" onclick="openStock()">＋ 新增</button>
+                <h2>我的物料 📦</h2>
+                <div class="row">
+                    <button class="btn alt" type="button" onclick="openStockReorder()">调整顺序</button>
+                    <button class="btn" type="button" onclick="openStock()">＋ 新增</button>
+                </div>
             </div><input class="search" id="stockSearch" placeholder="🔎 搜索物料名称" oninput="render()">
             <div id="stockList"></div>
+            <dialog id="stockReorder" aria-labelledby="stockReorderTitle" style="width:min(92vw,480px);border:1px solid currentColor;border-radius:16px;background:Canvas;color:CanvasText">
+                <h2 id="stockReorderTitle">调整物料顺序</h2>
+                <p>用「上移」和「下移」调整，保存后生效。</p>
+                <ol id="stockReorderList" style="max-height:55vh;overflow:auto;padding-left:30px"></ol>
+                <div class="row">
+                    <button class="btn" type="button" onclick="saveStockReorder()">保存顺序</button>
+                    <form method="dialog"><button class="btn alt">取消</button></form>
+                </div>
+            </dialog>
             <div id="stockForm" class="panel hidden">
                 <h2 id="stockFormTitle">新增物料</h2><input type="hidden" id="stockId">
                 <fieldset class="fieldGroup"><legend>必填信息</legend>
