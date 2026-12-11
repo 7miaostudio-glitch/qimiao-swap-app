@@ -7,7 +7,7 @@ function statusFieldClass(status) { return status === '已完成' ? 'field-compl
 
 function go(id) { document.querySelectorAll('.tab[data-tab]').forEach(button => { const active = button.dataset.tab === id; $(button.dataset.tab).classList.toggle('hidden', !active); button.classList.toggle('active', active) }); window.scrollTo(0, 0); render() }
 
-function render() { renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; const sq = $('stockSearch').value.trim().toLowerCase(); $('stockList').innerHTML = folderStocks().filter(s => s.name.toLowerCase().includes(sq)).map(s => { const a = sums(s.id); return `<div class="item"><div>${s.photo ? `<img class="thumb" src="${s.photo}" alt="">` : '<div class="thumb">🎁</div>'}</div><div class="main"><strong>${esc(s.name)}</strong><div class="muted">库存 ${stockTotal(s.id)} · 已交换 ${a.done} · 待完成 ${a.pending}</div><div class="chip">可交换 ${stockTotal(s.id) - a.done - a.pending}</div></div><button class="icon" onclick="openStock('${s.id}')" aria-label="编辑">✎</button></div>` }).join('') || '<div class="empty">还没有物料，点击「新增」开始 🌸</div>'; const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = folderTrades().filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).slice().reverse().map(t => `<div class="item ${statusFieldClass(t.status)}"><div class="main"><strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong><div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div><button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || '<div class="empty">还没有交换记录 💌</div>'; $('reportList').innerHTML = folderStocks().map(s => { const a = sums(s.id); return `<div class="panel"><strong>${esc(s.name)}</strong><div class="summary" style="margin-top:9px">库存总数：${stockTotal(s.id)}　｜　已交换：${a.done}<br>待完成：${a.pending}　｜　实际剩余：${stockTotal(s.id) - a.done}<br><b>可交换：${stockTotal(s.id) - a.done - a.pending}</b></div></div>` }).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades() }
+function render() { renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = folderTrades().filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).slice().reverse().map(t => `<div class="item ${statusFieldClass(t.status)}"><div class="main"><strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong><div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div><button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || '<div class="empty">还没有交换记录 💌</div>'; $('reportList').innerHTML = folderStocks().map(s => { const a = sums(s.id); return `<div class="panel"><strong>${esc(s.name)}</strong><div class="summary" style="margin-top:9px">库存总数：${stockTotal(s.id)}　｜　已交换：${a.done}<br>待完成：${a.pending}　｜　实际剩余：${stockTotal(s.id) - a.done}<br><b>可交换：${stockTotal(s.id) - a.done - a.pending}</b></div></div>` }).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades() }
 
 
 
@@ -82,64 +82,75 @@ function renderMailingTrades() {
 }
 
 
-let stockReorderFolder;
-let originalStockOrder = [];
-let draftStockOrder = [];
 
-function openStockReorder() {
-    const stocks = folderStocks();
-    if (stocks.length < 2) return alert('至少需要两款物料才能调整顺序。');
-    stockReorderFolder = activeFolderId;
-    originalStockOrder = stocks.map(stock => stock.id);
-    draftStockOrder = originalStockOrder.slice();
-    renderStockReorder();
-    $('stockReorder').showModal();
+function renderStockList() {
+    const sq = $('stockSearch').value.trim().toLowerCase(); $('stockList').innerHTML = folderStocks().filter(s => s.name.toLowerCase().includes(sq)).map(s => { const a = sums(s.id); return `<div class="item" data-stock-row="${esc(s.id)}"><div>${s.photo ? `<img class="thumb" src="${s.photo}" alt="">` : '<div class="thumb">🎁</div>'}</div><div class="main"><strong>${esc(s.name)}</strong><div class="muted">库存 ${stockTotal(s.id)} · 已交换 ${a.done} · 待完成 ${a.pending}</div><div class="chip">可交换 ${stockTotal(s.id) - a.done - a.pending}</div></div><button class="icon" onclick="openStock('${s.id}')" aria-label="编辑">✎</button><button class="icon" type="button" data-stock-handle aria-label="调整 ${esc(s.name)} 的顺序" title="拖动排序，或用上下方向键" style="touch-action:none;cursor:grab;min-width:44px;min-height:44px">☰</button></div>` }).join('') || '<div class="empty">还没有物料，点击「新增」开始 🌸</div>';
 }
 
-function renderStockReorder(focusIndex, direction) {
-    const list = $('stockReorderList');
-    const stocks = new Map(folderStocks().map(stock => [stock.id, stock]));
-    list.innerHTML = draftStockOrder.map((id, index) => {
-        const name = esc(stocks.get(id)?.name || '物料');
-        return `<li style="padding:6px 0"><div class="row" style="justify-content:space-between;gap:8px">
-            <span style="overflow-wrap:anywhere">${name}</span>
-            <span>
-                <button class="btn alt" type="button" data-up aria-label="上移 ${name}" onclick="moveStockReorder(${index},-1)" ${index === 0 ? 'disabled' : ''}>上移</button>
-                <button class="btn alt" type="button" data-down aria-label="下移 ${name}" onclick="moveStockReorder(${index},1)" ${index === draftStockOrder.length - 1 ? 'disabled' : ''}>下移</button>
-            </span>
-        </div></li>`;
-    }).join('');
-    const row = list.children[focusIndex];
-    if (row) {
-        const target = row.querySelector(direction < 0 ? '[data-up]' : '[data-down]');
-        (target.disabled ? row.querySelector('button:not(:disabled)') : target)?.focus();
-    }
-}
+const stockList = $('stockList');
+let stockDrag;
 
-function moveStockReorder(index, direction) {
-    const next = index + direction;
-    if (next < 0 || next >= draftStockOrder.length) return;
-    [draftStockOrder[index], draftStockOrder[next]] = [draftStockOrder[next], draftStockOrder[index]];
-    renderStockReorder(next, direction);
-}
-
-function saveStockReorder() {
-    const current = folderStocks();
-    if (activeFolderId !== stockReorderFolder || current.length !== originalStockOrder.length ||
-        current.some((stock, index) => stock.id !== originalStockOrder[index])) {
-        $('stockReorder').close();
-        return alert('物料列表已更新，请重新打开「调整顺序」。');
-    }
-    if (draftStockOrder.every((id, index) => id === originalStockOrder[index])) {
-        $('stockReorder').close();
-        return;
-    }
-    const stocks = new Map(current.map(stock => [stock.id, stock]));
+function saveVisibleStockOrder() {
+    const ids = [...stockList.querySelectorAll('[data-stock-row]')].map(row => row.dataset.stockRow);
+    const visibleIds = new Set(ids);
+    const matching = folderStocks().filter(stock => visibleIds.has(stock.id));
+    if (matching.length !== ids.length || matching.every((stock, index) => stock.id === ids[index])) return;
+    const byId = new Map(matching.map(stock => [stock.id, stock]));
     const previous = db.stocks;
-    let position = 0;
-    db.stocks = previous.map(stock => stock.folderId === stockReorderFolder
-        ? stocks.get(draftStockOrder[position++])
+    let index = 0;
+    db.stocks = previous.map(stock => stock.folderId === activeFolderId && visibleIds.has(stock.id)
+        ? byId.get(ids[index++])
         : stock);
-    if (persist()) $('stockReorder').close();
-    else db.stocks = previous;
+    if (!persist()) {
+        db.stocks = previous;
+        renderStockList();
+    }
 }
+
+stockList.addEventListener('pointerdown', event => {
+    const handle = event.target.closest('[data-stock-handle]');
+    if (!handle || !event.isPrimary || event.button !== 0) return;
+    const row = handle.closest('[data-stock-row]');
+    stockDrag = { row, pointerId: event.pointerId, folderId: activeFolderId };
+    stockList.setPointerCapture(event.pointerId);
+    row.style.opacity = '0.65';
+});
+
+stockList.addEventListener('pointermove', event => {
+    if (stockDrag?.pointerId !== event.pointerId || !stockDrag.row.isConnected) return;
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-stock-row]');
+    const row = stockDrag.row;
+    if (!target || target === row || target.parentElement !== stockList) return;
+    const bounds = target.getBoundingClientRect();
+    const after = event.clientY >= bounds.top + bounds.height / 2;
+    const adjacent = after ? target.nextElementSibling : target;
+    if (adjacent !== row) stockList.insertBefore(row, adjacent);
+});
+
+function finishStockDrag(event) {
+    if (stockDrag?.pointerId !== event.pointerId) return;
+    const { row, folderId } = stockDrag;
+    stockDrag = undefined;
+    if (!row.isConnected) return;
+    row.style.opacity = '';
+    if (event.type === 'pointerup' && activeFolderId === folderId) saveVisibleStockOrder();
+    else renderStockList();
+}
+
+stockList.addEventListener('pointerup', finishStockDrag);
+stockList.addEventListener('pointercancel', finishStockDrag);
+stockList.addEventListener('lostpointercapture', finishStockDrag);
+stockList.addEventListener('keydown', event => {
+    const handle = event.target.closest('[data-stock-handle]');
+    if (!handle || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const row = handle.closest('[data-stock-row]');
+    const up = event.key === 'ArrowUp';
+    const adjacent = up ? row.previousElementSibling : row.nextElementSibling;
+    if (!adjacent) return;
+    const id = row.dataset.stockRow;
+    stockList.insertBefore(row, up ? adjacent : adjacent.nextElementSibling);
+    saveVisibleStockOrder();
+    [...stockList.querySelectorAll('[data-stock-row]')].find(item => item.dataset.stockRow === id)
+        ?.querySelector('[data-stock-handle]').focus();
+});
