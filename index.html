@@ -66,8 +66,7 @@
         <section id="trades" class="hidden">
             <div class="sectionTitle">
                 <h2>交换记录 💌</h2><button class="btn" onclick="openTrade()">＋ 新增</button>
-            </div><input class="search" id="tradeSearch" placeholder="🔎 搜索对方账号 / 物料" oninput="document.getElementById('tradeListDisclosure').open=true;render()">
-            <details class="panel" id="tradeListDisclosure"><summary style="font-weight:800;cursor:pointer;padding:8px 0">交换记录名单</summary><div id="tradeList" style="margin-top:10px"></div></details>
+            </div>
             <div id="tradeForm" class="panel hidden">
                 <h2 id="tradeFormTitle">新增交换</h2><input type="hidden" id="tradeId">
                 <fieldset class="fieldGroup"><legend>必填信息</legend>
@@ -101,6 +100,8 @@
                         class="btn alt" onclick="closeTrade()">取消</button></div><button class="btn danger hidden"
                     style="width:100%;margin-top:10px" id="deleteTrade" onclick="deleteTrade()">删除此记录</button>
             </div>
+            <input class="search" id="tradeSearch" placeholder="🔎 搜索对方账号 / 物料" oninput="document.getElementById('tradeListDisclosure').open=true;render()">
+            <details class="panel" id="tradeListDisclosure"><summary style="font-weight:800;cursor:pointer;padding:8px 0">交换记录名单</summary><div id="tradeList" style="margin-top:10px"></div></details>
         </section>
         <section id="orders" class="hidden">
             <div class="sectionTitle">
