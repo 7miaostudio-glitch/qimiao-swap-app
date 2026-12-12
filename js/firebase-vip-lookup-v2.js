@@ -529,7 +529,7 @@ if (!dataApiReady) {
     const invitePanel=document.createElement('details');
     invitePanel.className='panel';
     invitePanel.innerHTML=`<summary data-roster-summary style="font-weight:800;cursor:pointer;padding:8px 0">Big Bang 互换名单</summary>
-      <p>找到对方，点「生成登录链接」，完整通知将自动弹出，点「复制完整通知」即可私发。PIN 仅在本次登录期间显示，请及时复制。</p>
+      <p>找到对方，点「生成登录链接」，完整通知将自动弹出，点「复制完整通知」即可私发。之后也可在名单中重新复制链接和 4 位 PIN。更新前生成的旧 PIN 可从之前保存的通知找回。</p>
       <p role="status" data-invite-status></p>
       <label>找互换对象<input type="search" data-guest-search placeholder="输入名字、IG 或号码"></label>
       <div class="row" style="flex-wrap:wrap;gap:10px">
@@ -545,7 +545,6 @@ if (!dataApiReady) {
       <div data-existing-roster></div>`;
     intakeInbox.after(invitePanel);
     const inviteStatus=invitePanel.querySelector('[data-invite-status]');
-    const freshPins=new Map();
     const guestSearch=invitePanel.querySelector('[data-guest-search]');
     const withoutPhoto=invitePanel.querySelector('[data-guest-no-photo]');
     const guestFilters=[...invitePanel.querySelectorAll('[data-guest-filter]')];
@@ -627,6 +626,8 @@ if (!dataApiReady) {
     guestSearch.addEventListener('input',filterGuestRows);
     function openGuestNotice(recipient,code,pin){
       if(!pin)return;
+      const owner=session;
+      assertSession(owner);
       document.querySelector('#guestNoticeDialog')?.remove();
       const dialog=document.createElement('dialog');
       dialog.id='guestNoticeDialog';
@@ -635,7 +636,7 @@ if (!dataApiReady) {
       const title=document.createElement('h3');
       title.textContent='互换专属通知';
       const note=document.createElement('p');
-      note.textContent='已生成 '+recipient+' 的专属链接及 PIN，可直接复制发送。';
+      note.textContent=recipient+' 的专属链接及 PIN，可直接复制发送。';
       const area=document.createElement('textarea');
       area.setAttribute('aria-label','完整通知');
       area.readOnly=true;
@@ -657,6 +658,7 @@ if (!dataApiReady) {
       status.setAttribute('role','status');
       copy.onclick=async()=>{
         try{
+          assertSession(owner);
           await navigator.clipboard.writeText(area.value);
           status.textContent='已复制，可以直接发送给对方。';
           copy.textContent='已复制 ✓';
@@ -674,21 +676,18 @@ if (!dataApiReady) {
       dialog.showModal();
     }
     function showGuestAccess(actions,recipient,code,pin){
+      const owner=session;
       actions.replaceChildren();
       const status=document.createElement('span');
       status.setAttribute('role','status');
-      if(pin){
-        const visiblePin=document.createElement('strong');
-        visiblePin.textContent='PIN '+pin;
-        actions.append(visiblePin,' ');
-      }
       const copy=document.createElement('button');
       copy.type='button';
       copy.className='btn alt';
       copy.textContent=pin?'复制链接和 PIN':'复制登录链接';
       copy.onclick=async()=>{
-        const url=inviteUrl(recipient,code);
         try{
+          assertSession(owner);
+          const url=inviteUrl(recipient,code);
           await navigator.clipboard.writeText(pin?recipient+' · PIN '+pin+'\n'+url:url);
           status.textContent=pin?' 已复制链接和 PIN':' 已复制登录链接';
         }catch{status.textContent=' 复制失败，请重试';}
@@ -699,8 +698,15 @@ if (!dataApiReady) {
         copyNotice.type='button';
         copyNotice.className='btn';
         copyNotice.textContent='复制完整通知';
-        copyNotice.onclick=()=>openGuestNotice(recipient,code,pin);
+        copyNotice.onclick=()=>{
+          try{assertSession(owner);openGuestNotice(recipient,code,pin);}
+          catch(error){status.textContent=' '+error.message;}
+        };
         actions.append(' ',copyNotice);
+      }else{
+        const hint=document.createElement('small');
+        hint.textContent=' 旧 PIN 请从之前保存的通知找回。';
+        actions.append(hint);
       }
       actions.append(status);
     }
@@ -737,7 +743,7 @@ if (!dataApiReady) {
         row.append(progress,' ');
         const actions=document.createElement('span');
         if(invite&&(invite.kind==='name'||invite.number)){
-          showGuestAccess(actions,invite.recipient,invite.code,freshPins.get(uid));
+          showGuestAccess(actions,invite.recipient,invite.code,typeof invite.pin==='string'&&/^\d{4}$/.test(invite.pin)?invite.pin:'');
         }else if(uid){
           if(invite?.code){
             const previous=document.createElement('span');
@@ -815,10 +821,9 @@ if (!dataApiReady) {
         await enqueue(async()=>{
           assertSession(s);
           if(digest!==localStorage.getItem(markerKey(s.uid)))throw Error('互换资料已变更，请刷新名单');
-          const invite={recipient,code,kind:'name',createdAt:dbSdk.serverTimestamp()};
+          const invite={recipient,code,pin,kind:'name',createdAt:dbSdk.serverTimestamp()};
           await syncLookup(s,raw,{tradeId,uid:result.user.uid,invite});
         });
-        freshPins.set(result.user.uid,pin);
         showGuestAccess(actions,recipient,code,pin);
         openGuestNotice(recipient,code,pin);
         await refreshRequests().catch(()=>{inviteStatus.textContent='登录已设置，名单刷新失败。';});
@@ -1035,7 +1040,7 @@ if (!dataApiReady) {
       loading=true;
       stopAutoReceived();
       session=null;
-      freshPins.clear();
+      document.querySelector('#guestNoticeDialog')?.close();
       try{
         await queue.catch(()=>{});
         const remote=await readRemote(user.uid);
