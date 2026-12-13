@@ -734,6 +734,12 @@ if (!dataApiReady) {
     }
     const formatInviteCode=code=>code.length===10?code.slice(0,5)+'-'+code.slice(5):code;
     const inviteUrl=(name,secret)=>'https://script.google.com/macros/s/AKfycbxnFBqRI-3_jK4xg42i1gryAvI5cQzu1yrRNd46-RTay2iqZS4Ktqwt67yAnvBFm2Vf7w/exec#guest='+encodeURIComponent(name)+'.'+secret;
+    function rosterFlag(label){
+      const badge=document.createElement('span');
+      badge.style.cssText='display:inline-block;background:#b51229;color:white;border-radius:12px;padding:4px 9px;font-size:14px;font-weight:800;overflow-wrap:anywhere';
+      badge.textContent='🚩 '+label;
+      return badge;
+    }
     async function renderInvites(s,requests){
       const [snap,linksSnap]=await Promise.all([dbSdk.getDocs(inviteRef(s.uid)),dbSdk.getDoc(linkRef(s.uid))]);
       if(session!==s||auth.currentUser?.uid!==s.uid)return;
@@ -745,6 +751,8 @@ if (!dataApiReady) {
       const groups=new Map();
       roster.replaceChildren();
       const trades=bigBangTrades(window.getAppDb());
+      const flags=window.duplicateMarkers(trades);
+      const priority='duplicate-review';
       for(const trade of trades){
         const tradeId=String(trade.id);
         const uid=links.get(tradeId)||requestOwners.get(tradeId);
@@ -753,6 +761,14 @@ if (!dataApiReady) {
         const recipient=String(trade.person||trade.account||'未填写');
         const account=trade.account&&trade.account!==recipient?' · '+trade.account:'';
         row.textContent=recipient+account+' · '+trade.status+' ';
+        const flag=flags.get(trade);
+        if(flag){
+          row.style.cssText='border:2px solid #dc243d;border-left-width:6px;border-radius:12px;padding:10px;margin:8px 0;list-style:none';
+          const label=document.createElement('div');
+          label.style.marginBottom='6px';
+          label.append(rosterFlag(flag.reason),' ',formatDate(trade.date)||'日期待定',' · ',trade.method||'方式待定');
+          row.prepend(label);
+        }
         row.dataset.searchText=(recipient+account).toLowerCase();
         row.dataset.tradeId=tradeId;
         row.dataset.date=trade.date||'日期待定';
@@ -784,22 +800,22 @@ if (!dataApiReady) {
           actions.append(pinButton);
         }
         row.append(actions);
-        const groupKey=row.dataset.method==='邮寄'?'邮寄':row.dataset.date;
+        const groupKey=flag?.pinned?priority:row.dataset.method==='邮寄'?'邮寄':row.dataset.date;
         if(!groups.has(groupKey))groups.set(groupKey,[]);
         groups.get(groupKey).push(row);
       }
-      const groupOrder=key=>key==='邮寄'?1:key==='日期待定'?2:0;
+      const groupOrder=key=>key===priority?-1:key==='邮寄'?1:key==='日期待定'?2:0;
       const dayNames=new Map([['2026-12-19','19/12/2026 · PRE CONCERT EVENT'],['2027-01-09','Day 1 · 09/01/2027'],['2027-01-10','Day 2 · 10/01/2027']]);
       for(const [key,rows] of [...groups].sort(([a],[b])=>groupOrder(a)-groupOrder(b)||a.localeCompare(b))){
         const group=document.createElement('details');
         group.dataset.guestGroup=key;
-        group.open=openGroups.has(key);
+        group.open=key===priority||openGroups.has(key);
         group.style.cssText='border-top:1px solid #d5dedd;padding:8px 0';
         const title=document.createElement('summary');
         title.style.cssText='cursor:pointer;font-weight:700;padding:4px 0';
         const count=document.createElement('small');
         count.dataset.groupCount='';
-        title.append(dayNames.get(key)||formatDate(key),' · ',count);
+        title.append(key===priority?rosterFlag('重复待核对'):dayNames.get(key)||formatDate(key),' · ',count);
         const list=document.createElement('ul');
         list.append(...rows);
         group.append(title,list);
@@ -807,6 +823,7 @@ if (!dataApiReady) {
       }
       invitePanel.querySelector('[data-roster-summary]').textContent=
         'Big Bang 互换名单 · '+trades.length+' 条';
+      if(flags.size)invitePanel.querySelector('[data-roster-summary]').append(' ',rosterFlag('重复待核对 · '+flags.size+' 条'));
       for(const select of guestFilters){
         const field=select.dataset.guestFilter;
         const previous=select.value;
