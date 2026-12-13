@@ -240,93 +240,38 @@ function setPackingTrade(orderId, add) {
 }
 
 
-// The first render runs before the controls are wired.
-var tradeSorting;
+function tradeDateKey(value) {
+    const date = String(value ?? '').trim();
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    if (iso) return date;
+    const dayFirst = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(date);
+    return dayFirst ? dayFirst[3] + '-' + dayFirst[2].padStart(2, '0') + '-' + dayFirst[1].padStart(2, '0') : '';
+}
+
+function tradeDateOrder() {
+    return localStorage.getItem('qimiao_trade_date_order') === 'asc' ? 'asc' : 'desc';
+}
 
 function orderedTrades() {
-    const trades = folderTrades().slice().reverse();
-    const folder = db.folders.find(item => item.id === activeFolderId);
-    const ids = Array.isArray(folder?.tradeDisplayOrder) ? folder.tradeDisplayOrder : [];
-    const ranks = new Map(ids.map((id, index) => [String(id), index]));
-    return trades.sort((a, b) => (ranks.get(String(a.id)) ?? -1) - (ranks.get(String(b.id)) ?? -1));
+    const direction = tradeDateOrder() === 'asc' ? 1 : -1;
+    return folderTrades().slice().reverse().sort((a, b) => {
+        const left = tradeDateKey(a.date);
+        const right = tradeDateKey(b.date);
+        if (!left || !right) return Number(!left) - Number(!right);
+        return direction * left.localeCompare(right);
+    });
+}
+
+function setTradeDateOrder(order) {
+    localStorage.setItem('qimiao_trade_date_order', order);
+    $('tradeListDisclosure').open = true;
+    renderTradeList();
 }
 
 function renderTradeList() {
-    const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = orderedTrades().filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).map(t => `<div class="item ${statusFieldClass(t.status)}" data-trade-row="${esc(t.id)}"><div class="main"><strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong><div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div><button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button>${tradeSorting ? `<button class="icon" type="button" data-trade-handle aria-label="调整 ${esc(t.person)} 的顺序" title="拖动排序，或用上下方向键" style="touch-action:none;cursor:grab;min-width:44px;min-height:44px">☰</button>` : ''}</div>`).join('') || '<div class="empty">还没有交换记录 💌</div>';
+    const order = tradeDateOrder();
+    $('tradeOrderAsc')?.setAttribute('aria-pressed', String(order === 'asc'));
+    $('tradeOrderDesc')?.setAttribute('aria-pressed', String(order === 'desc'));
+    const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = orderedTrades().filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).map(t => `<div class="item ${statusFieldClass(t.status)}"><div class="main"><strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong><div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div><button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || '<div class="empty">还没有交换记录 💌</div>';
 }
 
-const tradeList = $('tradeList');
-let tradeDrag;
-
-$('tradeOrderButton').addEventListener('click', () => {
-    tradeSorting = !tradeSorting;
-    $('tradeOrderButton').textContent = tradeSorting ? '完成' : '顺序';
-    $('tradeOrderButton').setAttribute('aria-pressed', String(tradeSorting));
-    if (tradeSorting) tradeList.closest('details').open = true;
-    renderTradeList();
-});
-
-function saveVisibleTradeOrder() {
-    const folder = db.folders.find(item => item.id === activeFolderId);
-    if (!folder) return;
-    const visible = [...tradeList.querySelectorAll('[data-trade-row]')].map(row => row.dataset.tradeRow);
-    const visibleIds = new Set(visible);
-    const current = orderedTrades().map(trade => String(trade.id));
-    let index = 0;
-    const next = current.map(id => visibleIds.has(id) ? visible[index++] : id);
-    if (index !== visible.length || next.every((id, i) => id === current[i])) return;
-    const previous = folder.tradeDisplayOrder;
-    folder.tradeDisplayOrder = next;
-    if (!persist()) {
-        folder.tradeDisplayOrder = previous;
-        renderTradeList();
-    }
-}
-
-tradeList.addEventListener('pointerdown', event => {
-    const handle = event.target.closest('[data-trade-handle]');
-    if (!handle || !event.isPrimary || event.button !== 0) return;
-    const row = handle.closest('[data-trade-row]');
-    tradeDrag = { row, pointerId: event.pointerId, folderId: activeFolderId };
-    tradeList.setPointerCapture(event.pointerId);
-    row.style.opacity = '0.65';
-});
-
-tradeList.addEventListener('pointermove', event => {
-    if (tradeDrag?.pointerId !== event.pointerId || !tradeDrag.row.isConnected) return;
-    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-trade-row]');
-    const row = tradeDrag.row;
-    if (!target || target === row || target.parentElement !== tradeList) return;
-    const bounds = target.getBoundingClientRect();
-    const after = event.clientY >= bounds.top + bounds.height / 2;
-    const adjacent = after ? target.nextElementSibling : target;
-    if (adjacent !== row) tradeList.insertBefore(row, adjacent);
-});
-
-function finishTradeDrag(event) {
-    if (tradeDrag?.pointerId !== event.pointerId) return;
-    const { row, folderId } = tradeDrag;
-    tradeDrag = undefined;
-    if (!row.isConnected) return;
-    row.style.opacity = '';
-    if (event.type === 'pointerup' && activeFolderId === folderId) saveVisibleTradeOrder();
-    else renderTradeList();
-}
-
-tradeList.addEventListener('pointerup', finishTradeDrag);
-tradeList.addEventListener('pointercancel', finishTradeDrag);
-tradeList.addEventListener('lostpointercapture', finishTradeDrag);
-tradeList.addEventListener('keydown', event => {
-    const handle = event.target.closest('[data-trade-handle]');
-    if (!handle || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-    event.preventDefault();
-    const row = handle.closest('[data-trade-row]');
-    const up = event.key === 'ArrowUp';
-    const adjacent = up ? row.previousElementSibling : row.nextElementSibling;
-    if (!adjacent) return;
-    const id = row.dataset.tradeRow;
-    tradeList.insertBefore(row, up ? adjacent : adjacent.nextElementSibling);
-    saveVisibleTradeOrder();
-    [...tradeList.querySelectorAll('[data-trade-row]')].find(item => item.dataset.tradeRow === id)
-        ?.querySelector('[data-trade-handle]').focus();
-});
