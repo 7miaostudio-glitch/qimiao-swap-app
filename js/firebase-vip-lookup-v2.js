@@ -142,18 +142,35 @@ if (!dataApiReady) {
     function receivedSignature(items){return JSON.stringify(items.map(i=>[String(i.name||'').trim(),Number(i.qty)||0]));}
     function receivedSummary(items){return items.length?items.map(i=>i.name+' × '+i.qty).join('、'):'未填写';}
     function tradeReceived(t){return Array.isArray(t.receiveItems)?t.receiveItems:t.receive?[{name:t.receive,qty:t.receiveQty}]:[];}
+    function receivedTotals(items){
+      const totals=new Map();
+      for(const item of items){
+        const name=String(item.name||'').normalize('NFKC').trim().replace(/\s+/g,' ');
+        const key=name.toLowerCase(), qty=Number(item.qty);
+        if(!key||!Number.isSafeInteger(qty)||qty<1)continue;
+        if(!totals.has(key))totals.set(key,{name:item.name.trim(),qty:0});
+        totals.get(key).qty+=qty;
+      }
+      return totals;
+    }
     function mergeReceivedItems(existing,submitted){
-      const merged=new Map(),incoming=new Map();
+      const incoming=receivedTotals(submitted), result=[];
+      const matched=new Set();
       for(const item of existing){
-        const name=String(item.name||'').trim(),qty=Number(item.qty)||0;
-        if(name&&qty>0)merged.set(name,(merged.get(name)||0)+qty);
+        const key=String(item.name||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+        if(!incoming.has(key)){result.push(item);continue;}
+        if(!matched.has(key))result.push({...item,qty:incoming.get(key).qty});
+        matched.add(key);
       }
-      for(const item of submitted){
-        const name=String(item.name||'').trim(),qty=Number(item.qty)||0;
-        if(name&&qty>0)incoming.set(name,(incoming.get(name)||0)+qty);
+      for(const [key,item] of incoming)if(!matched.has(key))result.push(item);
+      return result;
+    }
+    function receivedConflict(existing,submitted){
+      const prior=receivedTotals(existing);
+      for(const [key,item] of receivedTotals(submitted)){
+        if(prior.has(key)&&prior.get(key).qty!==item.qty)return '同名物料数量不同，请核对：'+item.name;
       }
-      for(const [name,qty] of incoming)merged.set(name,qty);
-      return Array.from(merged,([name,qty])=>({name,qty}));
+      return '';
     }
     function submissionIncluded(existing,submitted){
       return receivedSignature(existing)===receivedSignature(mergeReceivedItems(existing,submitted));
@@ -337,6 +354,8 @@ if (!dataApiReady) {
             let changed=false;
             for(let i=0;i<groups.length;i++){
               const group=groups[i];
+              if(!group.reason)group.reason=receivedConflict(tradeReceived(trade),group.items);
+              if(!group.reason && data.trades.some(other=>other!==trade&&window.exchangeRisk(trade,other)))group.reason='疑似重复互换，请核对原记录';
               if(group.reason){
                 for(const remaining of groups.slice(i))for(const entry of remaining.group){
                   reviewReasons.set(entry.doc.id,group.reason);
@@ -439,6 +458,7 @@ if (!dataApiReady) {
           orderPanel.dataset.search=[name,record?.account,latest.ig,
             ...Array.from(uploads.values(),records=>records[0].data().item)].filter(Boolean).join(' ').toLowerCase();
           const wrapper=document.createElement('div');
+          const seenPhotos=new Set();
           for(const records of uploads.values()){
             const doc=records[0];
             const submission=doc.data();
@@ -466,20 +486,22 @@ if (!dataApiReady) {
             const materialCell=field('对方给我的物料');
             for(const [name,count] of items){
               const part=document.createElement('div');
-              part.textContent=name+' × '+count;
+              part.textContent=name&&count?name+' × '+count:'未提供物料';
               materialCell.append(part);
             }
             const total=document.createElement('small');
-            total.textContent='总数：'+submission.qty;
+            total.textContent=submission.qty?'总数：'+submission.qty:'';
             materialCell.append(total);
             const photo=field('照片');
             const images=[...new Set(records.map(record=>record.data().photo).filter(src=>/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src)))];
-            if(images.length){
+            const uniquePhotos=images.filter(src=>!seenPhotos.has(src));
+            uniquePhotos.forEach(src=>seenPhotos.add(src));
+            if(uniquePhotos.length){
               const details=document.createElement('details');
               const summary=document.createElement('summary');
-              summary.textContent='查看照片（'+images.length+' 张）';
+              summary.textContent='查看照片（'+uniquePhotos.length+' 张）';
               details.append(summary);
-              for(const src of images){
+              for(const src of uniquePhotos){
                 const image=document.createElement('img');
                 image.src=src;
                 image.alt='互换物料照片';
@@ -490,7 +512,7 @@ if (!dataApiReady) {
                 details.append(image);
               }
               photo.append(details);
-            }else photo.textContent='—';
+            }else photo.textContent=images.length?'相同照片已在上方显示':'—';
             field('提交时间').textContent=submission.createdAt?.toDate?intakeDateFormat.format(submission.createdAt.toDate()):'—';
             const syncCell=field('同步状态');
             const received=parseReceivedSubmission(submission);
@@ -508,7 +530,7 @@ if (!dataApiReady) {
                 syncCell.append(sync);
                 if(reason){const detail=document.createElement('small');detail.style.display='block';detail.textContent='自动同步待核对：'+reason;syncCell.append(detail);}
               }
-            }else syncCell.textContent=returning?'待核对／记录已结束':'待建立互换记录';
+            }else syncCell.textContent=returning?'待核对／记录已结束':received?'待建立互换记录':'无物料明细，未自动建单';
             wrapper.append(row);
           }
           orderPanel.append(heading,wrapper);
@@ -946,7 +968,9 @@ if (!dataApiReady) {
           if(!item||!Number.isInteger(req.qty)||req.qty<1||item.available<req.qty)throw Error('可交换数量不足');
           if(data.trades.some(t=>t.id==='vip-'+id))throw Error('申请已登记');
           const stock=data.stocks.find(x=>String(x.id)===req.stockId);
-          data.trades.push({id:'vip-'+id,folderId:stock.folderId,person:req.ig,account:'@'+req.ig,igLink:'',phone:'',wechat:'',method:'场地互换',giveItems:[{stockId:stock.id,qty:req.qty}],receiveItems:[{name:req.offer,qty:1}],status:'已确认',date:'',note:'VIP website request · '+req.photo});
+          const candidate={id:'vip-'+id,folderId:stock.folderId,person:req.ig,account:'@'+req.ig,igLink:'',phone:'',wechat:'',method:'场地互换',giveItems:[{stockId:stock.id,qty:req.qty}],receiveItems:[{name:req.offer,qty:1}],status:'已确认',date:'',note:'VIP website request · '+req.photo};
+          if(!window.checkExchangeSave(candidate,null,data.trades))throw Error('未建立重复互换');
+          data.trades.push(candidate);
           await writeSnapshot(s,encode(data),{reqRef,data,uid:req.vipUid});
           window.setAppDb(data);localStorage.setItem(cacheKey,encode(window.getAppDb()));window.render();
         });
