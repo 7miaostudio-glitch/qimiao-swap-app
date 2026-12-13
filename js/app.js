@@ -7,7 +7,7 @@ function statusFieldClass(status) { return status === '已完成' ? 'field-compl
 
 function go(id) { document.querySelectorAll('.tab[data-tab]').forEach(button => { const active = button.dataset.tab === id; $(button.dataset.tab).classList.toggle('hidden', !active); button.classList.toggle('active', active) }); window.scrollTo(0, 0); render() }
 
-function render() { renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = folderTrades().filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).slice().reverse().map(t => `<div class="item ${statusFieldClass(t.status)}"><div class="main"><strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong><div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div><button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || '<div class="empty">还没有交换记录 💌</div>'; $('reportList').innerHTML = folderStocks().map(s => { const a = sums(s.id); return `<div class="panel"><strong>${esc(s.name)}</strong><div class="summary" style="margin-top:9px">库存总数：${stockTotal(s.id)}　｜　已交换：${a.done}<br>待完成：${a.pending}　｜　实际剩余：${stockTotal(s.id) - a.done}<br><b>可交换：${stockTotal(s.id) - a.done - a.pending}</b></div></div>` }).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades(); renderPackingOrders() }
+function render() { renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); renderTradeList(); $('reportList').innerHTML = folderStocks().map(s => { const a = sums(s.id); return `<div class="panel"><strong>${esc(s.name)}</strong><div class="summary" style="margin-top:9px">库存总数：${stockTotal(s.id)}　｜　已交换：${a.done}<br>待完成：${a.pending}　｜　实际剩余：${stockTotal(s.id) - a.done}<br><b>可交换：${stockTotal(s.id) - a.done - a.pending}</b></div></div>` }).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades(); renderPackingOrders() }
 
 
 
@@ -238,3 +238,95 @@ function setPackingTrade(orderId, add) {
     db.orders[index] = order;
     if (!persist()) db.orders[index] = previous;
 }
+
+
+// The first render runs before the controls are wired.
+var tradeSorting;
+
+function orderedTrades() {
+    const trades = folderTrades().slice().reverse();
+    const folder = db.folders.find(item => item.id === activeFolderId);
+    const ids = Array.isArray(folder?.tradeDisplayOrder) ? folder.tradeDisplayOrder : [];
+    const ranks = new Map(ids.map((id, index) => [String(id), index]));
+    return trades.sort((a, b) => (ranks.get(String(a.id)) ?? -1) - (ranks.get(String(b.id)) ?? -1));
+}
+
+function renderTradeList() {
+    const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = orderedTrades().filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).map(t => `<div class="item ${statusFieldClass(t.status)}" data-trade-row="${esc(t.id)}"><div class="main"><strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong><div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div><button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button>${tradeSorting ? `<button class="icon" type="button" data-trade-handle aria-label="调整 ${esc(t.person)} 的顺序" title="拖动排序，或用上下方向键" style="touch-action:none;cursor:grab;min-width:44px;min-height:44px">☰</button>` : ''}</div>`).join('') || '<div class="empty">还没有交换记录 💌</div>';
+}
+
+const tradeList = $('tradeList');
+let tradeDrag;
+
+$('tradeOrderButton').addEventListener('click', () => {
+    tradeSorting = !tradeSorting;
+    $('tradeOrderButton').textContent = tradeSorting ? '完成' : '顺序';
+    $('tradeOrderButton').setAttribute('aria-pressed', String(tradeSorting));
+    if (tradeSorting) tradeList.closest('details').open = true;
+    renderTradeList();
+});
+
+function saveVisibleTradeOrder() {
+    const folder = db.folders.find(item => item.id === activeFolderId);
+    if (!folder) return;
+    const visible = [...tradeList.querySelectorAll('[data-trade-row]')].map(row => row.dataset.tradeRow);
+    const visibleIds = new Set(visible);
+    const current = orderedTrades().map(trade => String(trade.id));
+    let index = 0;
+    const next = current.map(id => visibleIds.has(id) ? visible[index++] : id);
+    if (index !== visible.length || next.every((id, i) => id === current[i])) return;
+    const previous = folder.tradeDisplayOrder;
+    folder.tradeDisplayOrder = next;
+    if (!persist()) {
+        folder.tradeDisplayOrder = previous;
+        renderTradeList();
+    }
+}
+
+tradeList.addEventListener('pointerdown', event => {
+    const handle = event.target.closest('[data-trade-handle]');
+    if (!handle || !event.isPrimary || event.button !== 0) return;
+    const row = handle.closest('[data-trade-row]');
+    tradeDrag = { row, pointerId: event.pointerId, folderId: activeFolderId };
+    tradeList.setPointerCapture(event.pointerId);
+    row.style.opacity = '0.65';
+});
+
+tradeList.addEventListener('pointermove', event => {
+    if (tradeDrag?.pointerId !== event.pointerId || !tradeDrag.row.isConnected) return;
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-trade-row]');
+    const row = tradeDrag.row;
+    if (!target || target === row || target.parentElement !== tradeList) return;
+    const bounds = target.getBoundingClientRect();
+    const after = event.clientY >= bounds.top + bounds.height / 2;
+    const adjacent = after ? target.nextElementSibling : target;
+    if (adjacent !== row) tradeList.insertBefore(row, adjacent);
+});
+
+function finishTradeDrag(event) {
+    if (tradeDrag?.pointerId !== event.pointerId) return;
+    const { row, folderId } = tradeDrag;
+    tradeDrag = undefined;
+    if (!row.isConnected) return;
+    row.style.opacity = '';
+    if (event.type === 'pointerup' && activeFolderId === folderId) saveVisibleTradeOrder();
+    else renderTradeList();
+}
+
+tradeList.addEventListener('pointerup', finishTradeDrag);
+tradeList.addEventListener('pointercancel', finishTradeDrag);
+tradeList.addEventListener('lostpointercapture', finishTradeDrag);
+tradeList.addEventListener('keydown', event => {
+    const handle = event.target.closest('[data-trade-handle]');
+    if (!handle || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const row = handle.closest('[data-trade-row]');
+    const up = event.key === 'ArrowUp';
+    const adjacent = up ? row.previousElementSibling : row.nextElementSibling;
+    if (!adjacent) return;
+    const id = row.dataset.tradeRow;
+    tradeList.insertBefore(row, up ? adjacent : adjacent.nextElementSibling);
+    saveVisibleTradeOrder();
+    [...tradeList.querySelectorAll('[data-trade-row]')].find(item => item.dataset.tradeRow === id)
+        ?.querySelector('[data-trade-handle]').focus();
+});
