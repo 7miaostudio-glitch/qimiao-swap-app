@@ -740,40 +740,6 @@ if (!dataApiReady) {
       badge.textContent='🚩 '+label;
       return badge;
     }
-    function recoveryMatch(data,links,invites,id){
-      const key=x=>String(x||'').normalize('NFKC').toLowerCase().replace(/\s/g,'');
-      const trade=bigBangTrades(data).find(x=>x.id===id);
-      if(!trade||!key(trade.person)||id.startsWith('vip-')||links.some(l=>l.tradeId===id)||
-        data.trades.filter(x=>key(x.person)===key(trade.person)).length!==1)return;
-      const found=links.filter(l=>validUid(l.uid)&&/^[a-zA-Z0-9_-]+$/.test(l.tradeId)&&
-        !data.trades.some(t=>t.id===l.tradeId)&&key(invites.get(l.uid)?.recipient)===key(trade.person));
-      if(found.length!==1)return;
-      const {tradeId,uid}=found[0],invite=invites.get(uid);
-      if(links.filter(l=>l.uid===uid||l.tradeId===tradeId).length!==1||invite.kind!=='name'||!invite.code||!/^\d{4}$/.test(invite.pin))return;
-      return {tradeId,uid,invite};
-    }
-    async function recoverGuest(s,id,match,button){
-      const root=document.querySelector('main'),nav=document.querySelector('nav');
-      if(root.inert||nav.inert||session!==s)return;
-      root.inert=nav.inert=true;
-      try{
-        await enqueue(async()=>{
-          assertSession(s);
-          const base=encode(window.getAppDb()),digest=await hash(base);
-          if(digest!==localStorage.getItem(markerKey(s.uid)))throw Error('请先同步');
-          const data=JSON.parse(base),t=bigBangTrades(data).find(x=>x.id===id);
-          if(!t||t.receivedWebsiteSubmissionId||data.trades.some(x=>x.id===match.tradeId))throw Error('资料已变更');
-          t.id=match.tradeId;t.person=match.invite.recipient;
-          for(const o of data.orders||[])if(o.packingTradeId===id)o.packingTradeId=t.id;
-          const raw=encode(data);
-          await writeSnapshot(s,raw,null,{base,digest,id,match,data});
-          window.setAppDb(data);localStorage.setItem(cacheKey,encode(window.getAppDb()));window.render();
-        });
-        await refreshRequests();
-        inviteStatus.textContent='已恢复原登录和互换编号，原 PIN 保持不变';
-      }catch(e){inviteStatus.textContent='恢复检查：'+e.message;}
-      finally{root.inert=nav.inert=false;}
-    }
     async function renderInvites(s,requests){
       const [snap,linksSnap]=await Promise.all([dbSdk.getDocs(inviteRef(s.uid)),dbSdk.getDoc(linkRef(s.uid))]);
       if(session!==s||auth.currentUser?.uid!==s.uid)return;
@@ -832,14 +798,6 @@ if (!dataApiReady) {
           pinButton.setAttribute('aria-label','为 '+recipient+' 生成登录链接');
           pinButton.onclick=()=>setupGuestLogin(tradeId,recipient,pinButton,actions);
           actions.append(pinButton);
-          const orphan=recoveryMatch(window.getAppDb(),linksSnap.data()?.links||[],invites,tradeId);
-          if(orphan){
-            const restore=document.createElement('button');
-            restore.type='button';restore.className='btn alt';
-            restore.textContent='恢复原链接 · '+orphan.invite.recipient;
-            restore.onclick=()=>recoverGuest(s,tradeId,orphan,restore);
-            actions.append(restore);
-          }
         }
         row.append(actions);
         const groupKey=flag?.pinned?priority:row.dataset.method==='邮寄'?'邮寄':row.dataset.date;
@@ -1067,7 +1025,7 @@ if (!dataApiReady) {
         return {data,revision:null};
       });
     }
-    async function writeSnapshot(s,raw,approval=null,restore=null){
+    async function writeSnapshot(s,raw,approval=null){
       const parts=split(raw);
       if(parts.length>100)throw Error('云端分块数量超限');
       const digest=await hash(raw);
@@ -1078,15 +1036,6 @@ if (!dataApiReady) {
         const old=current.exists()?current.data():null;
         if((old?.revision||null)!==s.revision)throw Error('另一台设备已更新云端，请重新连接并核对资料');
         if(old&&(!Number.isInteger(old.count)||old.count<1||old.count>100))throw Error('云端索引异常');
-        if(restore){
-          const {base,digest:priorHash,id,match,data}=restore;
-          const linkDoc=await tx.get(linkRef(s.uid)),inv=await tx.get(dbSdk.doc(inviteRef(s.uid),match.uid));
-          const verified=recoveryMatch(JSON.parse(base),linkDoc.data()?.links||[],new Map([[match.uid,inv.data()]]),id);
-          if(!old?.vipSyncEnabled||old.hash!==priorHash||!verified||verified.tradeId!==match.tradeId||
-            verified.invite.recipient!==match.invite.recipient||verified.invite.code!==match.invite.code||verified.invite.pin!==match.invite.pin||
-            encode(window.getAppDb())!==base)throw Error('原登录或记录已改变，未恢复');
-          tx.set(lookupRef(match.uid),{records:lookupRows(data,new Set([match.tradeId])),updatedAt:dbSdk.serverTimestamp()});
-        }
         if(approval){
           const req=await tx.get(approval.reqRef);
           if(!old?.vipSyncEnabled||!req.exists()||req.data().status!=='Pending'||req.data().vipUid!==approval.uid)throw Error('申请已更改');
