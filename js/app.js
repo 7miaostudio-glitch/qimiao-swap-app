@@ -240,36 +240,28 @@ function setPackingTrade(orderId, add) {
 }
 
 
-function tradeDateKey(value) {
-    const date = String(value ?? '').trim();
-    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-    if (iso) return date;
-    const dayFirst = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(date);
-    return dayFirst ? dayFirst[3] + '-' + dayFirst[2].padStart(2, '0') + '-' + dayFirst[1].padStart(2, '0') : '';
-}
-
-function tradeDateOrder() {
-    return localStorage.getItem('qimiao_trade_date_order') === 'asc' ? 'asc' : 'desc';
+function tradeNameOrder() {
+    return localStorage.getItem('qimiao_trade_name_order') === 'asc' ? 'asc' : 'desc';
 }
 
 function orderedTrades() {
-    const direction = tradeDateOrder() === 'asc' ? 1 : -1;
+    const direction = tradeNameOrder() === 'asc' ? 1 : -1;
     return folderTrades().slice().reverse().sort((a, b) => {
-        const left = tradeDateKey(a.date);
-        const right = tradeDateKey(b.date);
+        const left = String(a.person ?? '').trim();
+        const right = String(b.person ?? '').trim();
         if (!left || !right) return Number(!left) - Number(!right);
-        return direction * left.localeCompare(right);
+        return direction * left.localeCompare(right, 'zh-Hans-CN', { sensitivity: 'base', numeric: true });
     });
 }
 
-function setTradeDateOrder(order) {
-    localStorage.setItem('qimiao_trade_date_order', order);
+function setTradeNameOrder(order) {
+    localStorage.setItem('qimiao_trade_name_order', order);
     $('tradeListDisclosure').open = true;
     renderTradeList();
 }
 
 function renderTradeList() {
-    const order = tradeDateOrder();
+    const order = tradeNameOrder();
     $('tradeOrderAsc')?.setAttribute('aria-pressed', String(order === 'asc'));
     $('tradeOrderDesc')?.setAttribute('aria-pressed', String(order === 'desc'));
     const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = orderedTrades().filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).map(t => `<div class="item ${statusFieldClass(t.status)}"><div class="main"><strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong><div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div><button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || '<div class="empty">还没有交换记录 💌</div>';
