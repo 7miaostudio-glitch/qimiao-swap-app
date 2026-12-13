@@ -69,6 +69,13 @@
             </div>
             <div id="tradeForm" class="panel hidden">
                 <h2 id="tradeFormTitle">新增交换</h2><input type="hidden" id="tradeId">
+                <details id="tradeQuickFill" class="fieldGroup">
+                    <summary>📋 粘贴资料，自动填表</summary>
+                    <label for="tradeQuickText">每行一项，例如「互换名字：昵称」</label>
+                    <textarea id="tradeQuickText" rows="5" placeholder="互换名字：&#10;电话：&#10;日期：DD/MM/YYYY&#10;方式：场地互换&#10;送出：物料 ×1&#10;收到：物料 ×1&#10;备注：&#10;状态：已约定"></textarea>
+                    <button class="btn alt" type="button" onclick="fillTradeFromText()">识别并填入</button>
+                    <p id="tradeQuickStatus" role="status"></p>
+                </details>
                 <fieldset class="fieldGroup"><legend>必填信息</legend>
                     <label>交换对象 / 昵称 *</label><input id="tradePerson" placeholder="例：小花">
                     <label>我送出的物料 *</label><div id="giveRows"></div>
