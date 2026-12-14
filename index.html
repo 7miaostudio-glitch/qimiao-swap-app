@@ -8,6 +8,11 @@
     <title>QIMIAO STUDIO FREEBIES EXCHANGE</title>
     <link rel="stylesheet" href="./styles.css?v=vip-code-tab">
     <link rel="icon" type="image/png" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple@16.0.0/img/apple/64/1f4e6.png">
+<style>
+        .tradeActions { display:flex; gap:8px; flex:none }
+        .tradeActions .btn { display:grid; place-items:center; width:44px; height:44px; padding:0 }
+        #tradeOrderAsc[aria-pressed="true"] svg { transform:scaleY(-1) }
+    </style>
 </head>
 
 <body>
@@ -65,7 +70,10 @@
         </section>
         <section id="trades" class="hidden">
             <div class="sectionTitle">
-                <h2>交换记录 💌</h2><div class="row"><button id="tradeOrderDesc" class="btn alt" type="button" aria-pressed="true" title="交换名字：Z 到 A" onclick="setTradeNameOrder('desc')">Z–A</button><button id="tradeOrderAsc" class="btn alt" type="button" aria-pressed="false" title="交换名字：A 到 Z" onclick="setTradeNameOrder('asc')">A–Z</button><button class="btn" type="button" onclick="openTrade()" aria-label="新增交换记录" title="新增交换记录">+</button></div>
+                <h2>交换记录 💌</h2><div class="tradeActions">
+                    <button id="tradeOrderAsc" class="btn alt" type="button" aria-pressed="false" aria-label="按交换名字升序排列" title="切换名字升序或降序" onclick="setTradeNameOrder(tradeNameOrder() === 'asc' ? 'desc' : 'asc')"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16m-4-4 4 4 4-4 M14 5h7m-7 6h5m-5 6h3"/></svg></button>
+                    <button class="btn" type="button" onclick="openTrade()" aria-label="新增交换记录" title="新增交换记录"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+                </div>
             </div>
             <div id="tradeForm" class="panel hidden">
                 <h2 id="tradeFormTitle">新增交换</h2><input type="hidden" id="tradeId">
