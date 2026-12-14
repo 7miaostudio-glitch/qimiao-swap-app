@@ -53,15 +53,34 @@
         .sunsetAura i {position:absolute;z-index:1;color:#fffde7;font:22px serif;opacity:.72}
         .sunsetAura i:first-child {left:1%;top:28%}
         .sunsetAura i:last-child {right:1%;bottom:21%;font-size:16px}
-        @media (prefers-reduced-motion:no-preference) {
-            .sunsetAura::before {animation:auraDrift 36s ease-in-out infinite alternate}
-            .sunsetAura i {animation:auraGlow 7s ease-in-out infinite alternate}
-            .sunsetAura i:last-child {animation-delay:-6s}
+        .sunsetAura span {
+            position:absolute; width:82%; height:82%;
+            background:radial-gradient(ellipse,var(--core) 4%,var(--tone) 32%,transparent 70%);
         }
-        @keyframes auraDrift {
-            from {transform:translate(-10%, -7.5%) scale(1.04)}
-            50% {transform:translate(2%, 7.5%) scale(1.12)}
-            to {transform:translate(10%, -2.5%) scale(1.04)}
+        .sunsetAura .coral {left:-24%;top:-14%;--core:#ffb16d;--tone:#fa7047e6}
+        .sunsetAura .sky {right:-21%;top:5%;--core:#88e5ed;--tone:#52c5e5ed}
+        .sunsetAura .honey {left:-22%;bottom:-19%;--core:#f6ffea;--tone:#ffde96ed}
+        @media (prefers-reduced-motion:no-preference) {
+            .sunsetAura .coral {animation:coralFlow 15s ease-in-out -3s infinite}
+            .sunsetAura .sky {animation:skyFlow 12s ease-in-out -2s infinite}
+            .sunsetAura .honey {animation:honeyFlow 18s ease-in-out -12s infinite}
+            .sunsetAura i {animation:auraGlow 7s ease-in-out infinite alternate}
+            .sunsetAura i:last-child {animation-delay:-7s}
+        }
+        @keyframes coralFlow {
+            0%,100% {transform:translate(-10%, -15%) scale(.82)}
+            45% {transform:translate(38%, 15%) scale(var(--peak,1.15))}
+            75% {transform:translate(-9%, 32%) scale(.96)}
+        }
+        @keyframes skyFlow {
+            0%,100% {transform:translate(10%, 32%) scale(.88)}
+            45% {transform:translate(-26%, -30%) scale(var(--peak,1.15))}
+            75% {transform:translate(-40%, 8%) scale(.93)}
+        }
+        @keyframes honeyFlow {
+            0%,100% {transform:translate(-9%, -36%) scale(var(--peak,1.15))}
+            40% {transform:translate(53%, 6%) scale(.84)}
+            72% {transform:translate(12%, 16%) scale(1.04)}
         }
         @keyframes auraGlow {from {opacity:.3} to {opacity:.92}}
         header p,.empty,.sectionTitle h2 {background:var(--glass);border-radius:12px;padding:6px 10px;width:fit-content}
@@ -76,7 +95,15 @@
 </head>
 
 <body>
-    <div class="sunsetAura" aria-hidden="true"><i>✦</i><i>✦</i></div>
+    <div class="sunsetAura" aria-hidden="true"><i>✦</i>
+        <span class="coral"></span><span class="sky"></span><span class="honey"></span>
+        <i>✦</i>
+    </div>
+    <script>
+        for (const glow of document.querySelectorAll('.sunsetAura span')) {
+            glow.style.setProperty('--peak', (1.08 + Math.random() * .16).toFixed(2));
+        }
+    </script>
     <header>
         <button id="themeToggle" class="btn alt themeToggle" style="position:fixed;top:16px;right:20px;z-index:10" type="button" onclick="toggleTheme()" aria-label="切换到原始模式" title="切换到原始模式">☀️</button>
         <div class="eyebrow">QIMIAO STUDIO</div>
