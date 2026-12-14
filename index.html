@@ -54,33 +54,33 @@
         .sunsetAura i:first-child {left:1%;top:28%}
         .sunsetAura i:last-child {right:1%;bottom:21%;font-size:16px}
         .sunsetAura span {
-            position:absolute; width:82%; height:82%;
-            background:radial-gradient(ellipse,var(--core) 4%,var(--tone) 32%,transparent 70%);
+            position:absolute; width:61%; height:64%;
+            background:radial-gradient(ellipse,var(--core) 10%,var(--tone) 37%,transparent 69%);
         }
-        .sunsetAura .coral {left:-24%;top:-14%;--core:#ffb16d;--tone:#fa7047e6}
-        .sunsetAura .sky {right:-21%;top:5%;--core:#88e5ed;--tone:#52c5e5ed}
-        .sunsetAura .honey {left:-22%;bottom:-19%;--core:#f6ffea;--tone:#ffde96ed}
+        .sunsetAura .coral {left:-12%;top:-7%;--core:#ffb16d;--tone:#fa7047e6}
+        .sunsetAura .sky {right:-12%;top:8%;--core:#88e5ed;--tone:#52c5e5ed}
+        .sunsetAura .honey {left:-10%;bottom:-7%;--core:#f6ffea;--tone:#ffde96ed}
         @media (prefers-reduced-motion:no-preference) {
-            .sunsetAura .coral {animation:coralFlow 15s ease-in-out -3s infinite}
-            .sunsetAura .sky {animation:skyFlow 12s ease-in-out -2s infinite}
-            .sunsetAura .honey {animation:honeyFlow 18s ease-in-out -12s infinite}
+            .sunsetAura .coral {animation:coralFlow 8s ease-in-out -3s infinite}
+            .sunsetAura .sky {animation:skyFlow 6.8s ease-in-out -2s infinite}
+            .sunsetAura .honey {animation:honeyFlow 9.6s ease-in-out -12s infinite}
             .sunsetAura i {animation:auraGlow 7s ease-in-out infinite alternate}
             .sunsetAura i:last-child {animation-delay:-7s}
         }
         @keyframes coralFlow {
-            0%,100% {transform:translate(-10%, -15%) scale(.82)}
-            45% {transform:translate(38%, 15%) scale(var(--peak,1.15))}
-            75% {transform:translate(-9%, 32%) scale(.96)}
+            0%,100% {transform:translate(-10vw,32vh) rotate(-18deg) scale(.88)}
+            35% {transform:translate(12vw,-13vh) rotate(12deg) scale(var(--peak,1.15))}
+            68% {transform:translate(55vw,6vh) rotate(32deg) scale(.98)}
         }
         @keyframes skyFlow {
-            0%,100% {transform:translate(10%, 32%) scale(.88)}
-            45% {transform:translate(-26%, -30%) scale(var(--peak,1.15))}
-            75% {transform:translate(-40%, 8%) scale(.93)}
+            0%,100% {transform:translate(9vw,30vh) rotate(18deg) scale(1.08)}
+            32% {transform:translate(-4vw,-25vh) rotate(-20deg) scale(.88)}
+            70% {transform:translate(-67vw,-8vh) rotate(12deg) scale(var(--peak,1.15))}
         }
         @keyframes honeyFlow {
-            0%,100% {transform:translate(-9%, -36%) scale(var(--peak,1.15))}
-            40% {transform:translate(53%, 6%) scale(.84)}
-            72% {transform:translate(12%, 16%) scale(1.04)}
+            0%,100% {transform:translate(-12vw,-34vh) rotate(12deg) scale(var(--peak,1.15))}
+            35% {transform:translate(18vw,8vh) rotate(-16deg) scale(.9)}
+            68% {transform:translate(69vw,-19vh) rotate(22deg) scale(1.06)}
         }
         @keyframes auraGlow {from {opacity:.3} to {opacity:.92}}
         header p,.empty,.sectionTitle h2 {background:var(--glass);border-radius:12px;padding:6px 10px;width:fit-content}
