@@ -12,10 +12,71 @@
         .tradeActions { display:flex; gap:8px; flex:none }
         .tradeActions .btn { display:grid; place-items:center; width:44px; height:44px; padding:0 }
         #tradeOrderAsc[aria-pressed="true"] svg { transform:scaleY(-1) }
+    
+        /* Sunset Aura */
+        :root {
+            --page-background:transparent;
+            --cream:#321e28; --surface:#341f2bec; --surface-raised:#492a36;
+            --chocolate:#fff5df; --ink:#fff5df; --muted:#f5d5c5;
+            --button-bg:#ffac86; --button-text:#491721;
+            --button-alt-bg:#59303a; --button-alt-text:#fff5df;
+            --nav-bg:#321e28f5; --eyebrow-color:#ffde96;
+            --veil:#230f22cc; --glass:#321e28bb;
+        }
+        :root[data-theme="light"] {
+            --page-background:transparent; --cream:#fff4dc;
+            --chocolate:#63131c; --ink:#541720; --muted:#704039;
+            --mist:#b78074; --line:#ffffffbb; --mint:#c5edf1; --butter:#ffde96;
+            --surface:#fff9eddb; --surface-raised:#fff4e3; --input-bg:#fffdf3ed;
+            --button-bg:#b52b30; --button-text:#fffef4;
+            --button-alt-bg:#fff3ce; --button-alt-text:#63131c;
+            --button-danger-bg:#ffe0d9; --button-danger-text:#921526;
+            --nav-bg:#fff8ebf5; --tab-idle:#754638; --focus-color:#92232e;
+            --eyebrow-color:#63131c; --accent:#62c4da; --chip-text:#174457;
+            --panel-shadow:0 6px 22px #75242b14;
+            --veil:#fff4dc26; --glass:#fff9ed99;
+        }
+        body {isolation:isolate}
+        .sunsetAura {position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:-1;
+            background:#9691a3}
+        .sunsetAura::before,.sunsetAura::after {content:"";position:absolute;inset:-12%}
+        .sunsetAura::before {
+            background:
+              radial-gradient(ellipse 41% 35% at 12% 24%,#fa855a 25%,transparent 99%),
+              radial-gradient(ellipse 36% 26% at 80% 47%,#62c4da 24%,transparent 99%),
+              radial-gradient(ellipse 35% 31% at 16% 64%,#f6ffea,#ffde96 40%,transparent 99%),
+              radial-gradient(ellipse 45% 34% at 78% 34%,#c93638,transparent),
+              radial-gradient(ellipse 39% 31% at 78% 71%,#fa855a,#c9363899 53%,transparent),
+              radial-gradient(ellipse 40% 38% at 36% 84%,#62c4da,transparent),#a08593;
+        }
+        .sunsetAura::after {background:linear-gradient(var(--veil),var(--veil)),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.78' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.095'/%3E%3C/svg%3E")}
+        .sunsetAura i {position:absolute;z-index:1;color:#fffde7;font:22px serif;opacity:.72}
+        .sunsetAura i:first-child {left:1%;top:28%}
+        .sunsetAura i:last-child {right:1%;bottom:21%;font-size:16px}
+        @media (prefers-reduced-motion:no-preference) {
+            .sunsetAura::before {animation:auraDrift 36s ease-in-out infinite alternate}
+            .sunsetAura i {animation:auraGlow 7s ease-in-out infinite alternate}
+            .sunsetAura i:last-child {animation-delay:-6s}
+        }
+        @keyframes auraDrift {
+            from {transform:translate(-4%, -3%)}
+            50% {transform:translate(1%, 3%) scale(1.06)}
+            to {transform:translate(4%, -1%)}
+        }
+        @keyframes auraGlow {from {opacity:.3} to {opacity:.92}}
+        header p,.empty,.sectionTitle h2 {background:var(--glass);border-radius:12px;padding:6px 10px;width:fit-content}
+        .empty {margin:20px auto}
+        h1,h2,.eyebrow {font-family:Georgia,"Songti SC",serif;font-weight:700}
+        h1 {padding-right:44px;font-size:clamp(20px,5.5vw,27px)}
+        .eyebrow {letter-spacing:3px;font-size:13px}
+        .eyebrow::before {content:"✦ ";color:#f6ffea}
+        .folderBar,.tabs,.search {backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+        dialog {background:var(--cream);color:var(--ink)}
     </style>
 </head>
 
 <body>
+    <div class="sunsetAura" aria-hidden="true"><i>✦</i><i>✦</i></div>
     <header>
         <button id="themeToggle" class="btn alt themeToggle" style="position:fixed;top:16px;right:20px;z-index:10" type="button" onclick="toggleTheme()" aria-label="切换到原始模式" title="切换到原始模式">☀️</button>
         <div class="eyebrow">QIMIAO STUDIO</div>
