@@ -2,7 +2,7 @@
 
 const KEY = 'qimiao_swap_v1';
 const FOLDER_KEY = 'qimiao_swap_active_folder_v1';
-const THEME_KEY = 'qimiao_swap_theme';
+const THEME_KEY = 'qimiao_swap_sunset_theme';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 let db = normalizeDb();
 let photoData = '';
@@ -43,18 +43,18 @@ function setTheme(theme) {
     const selected = theme === 'light' ? 'light' : 'dark';
     document.documentElement.dataset.theme = selected;
     localStorage.setItem(THEME_KEY, selected);
-    const toggleLabel = selected === 'dark' ? '切换到原始模式' : '切换到深色模式';
+    const toggleLabel = selected === 'dark' ? '切换到浅色模式' : '切换到深色模式';
     $('themeToggle').textContent = selected === 'dark' ? '☀️' : '🌙';
     $('themeToggle').setAttribute('aria-label', toggleLabel);
     $('themeToggle').title = toggleLabel;
-    document.querySelector('meta[name="theme-color"]').content = selected === 'dark' ? '#231815' : '#fffdf5';
+    document.querySelector('meta[name="theme-color"]').content = selected === 'dark' ? '#321e28' : '#fff4dc';
 }
 
 window.toggleTheme = function () {
     setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 };
 
-setTheme(localStorage.getItem(THEME_KEY) || 'dark');
+setTheme(localStorage.getItem(THEME_KEY) || 'light');
 
 function formatDate(value) {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
