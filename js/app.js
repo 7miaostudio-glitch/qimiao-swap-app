@@ -474,11 +474,24 @@ function openPackingCounts(trade) {
                         <li>拍下全部物料，避免拍到地址和联系方式。</li>
                         <li>核对无误后封包。</li>
                     </ol>
+                    <h3>拣货清单 · Picking List</h3>
+                    <p id="packingPickTotal"></p>
+                    <ul id="packingPickList"></ul>
+                    <h3>实点数量</h3>
                     <div id="packingCounts"></div>
                     <p id="packingCountStatus" role="status"></p>
+                    <h3>打包后拍照 · AI 复核</h3>
+                    <label for="packingPhoto">拍摄或选择一张打包照片</label>
+                    <input id="packingPhoto" type="file" accept="image/*" capture="environment">
+                    <button class="btn alt" type="button" id="packingVisionCheck">AI 核对照片</button>
+                    <p id="packingVisionResult" role="status" style="white-space:pre-line"></p>
                 </details>`);
     }
     $('packingCounts').replaceChildren();
+    $('packingPhoto').value = '';
+    $('packingVisionResult').textContent = '';
+    $('packingVisionCheck').onclick = checkPackingPhoto;
+    $('packingPhoto').onchange = () => { $('packingVisionResult').textContent = ''; };
     $('packingSop').open = false;
     renderPackingCounts(Array.isArray(trade?.packingCounts) ? trade.packingCounts : []);
 }
@@ -488,7 +501,17 @@ function renderPackingCounts(saved) {
     const items = readTradeRows('give');
     saved ??= readPackingCounts(items);
     const counts = new Map(saved.map(item => [item.stockId, item.qty]));
-    const rows = [...packingExpected(readTradeRows('give'))].map(([stockId, expected]) => {
+    const expectedItems = packingExpected(items);
+    const list = [...expectedItems].map(([stockId, qty]) => {
+        const row = document.createElement('li');
+        const name = db.stocks.find(stock => stock.id === stockId)?.name || '已删除物料';
+        row.textContent = name + ' × ' + qty;
+        return row;
+    });
+    $('packingPickList').replaceChildren(...list);
+    const total = [...expectedItems.values()].reduce((sum, qty) => sum + qty, 0);
+    $('packingPickTotal').textContent = total ? list.length + ' 款 · 共 ' + total + ' 件' : '添加送出物料后自动生成。';
+    const rows = [...expectedItems].map(([stockId, expected]) => {
         const label = document.createElement('label');
         const name = db.stocks.find(stock => stock.id === stockId)?.name || '已删除物料';
         label.textContent = name + ' · 应有 ' + expected + ' 件';
@@ -529,3 +552,94 @@ $('giveRows').addEventListener('change', () => renderPackingCounts());
 new MutationObserver(() => renderPackingCounts()).observe($('giveRows'), {
     childList: true
 });
+
+
+async function loadPackingVision() {
+  const { env, AutoProcessor, AutoModelForVision2Seq, RawImage } =
+    await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
+  env.allowLocalModels = false;
+  env.backends.onnx.wasm.numThreads = 1;
+  const modelId = 'HuggingFaceTB/SmolVLM-256M-Instruct';
+  const processor = await AutoProcessor.from_pretrained(modelId);
+  const model = await AutoModelForVision2Seq.from_pretrained(modelId, {
+    device: 'wasm',
+    dtype: 'q8'
+  });
+  return { processor, model, RawImage };
+}
+
+let packingVisionLoader;
+
+function reportPackingVision(raw, expected) {
+    const response = JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi, ''));
+    if (!Array.isArray(response.items) || typeof response.uncertain !== 'boolean') throw Error('结果格式不完整');
+    const counts = new Map();
+    for (const row of response.items) {
+        if (!Number.isInteger(row?.id) || row.id < 0 || row.id > expected.length ||
+            !Number.isSafeInteger(row.count) || row.count < 1 || counts.has(row.id)) throw Error('无法确认物料或数量');
+        counts.set(row.id, row.count);
+    }
+    const matches = !response.uncertain && !counts.has(0) && expected.every((item, i) => counts.get(i + 1) === item.qty);
+    const lines = expected.map((item, i) => item.name + '：应有 ' + item.qty + ' 件 · AI 识别 ' + (counts.get(i + 1) ?? '未识别'));
+    if (counts.has(0)) lines.push('其他物料：' + counts.get(0) + ' 件');
+    return [matches ? 'AI 估计数量吻合，请确认实点数量。' : '请手动复核。', ...lines].join('\n');
+}
+
+async function checkPackingPhoto() {
+    const picker = $('packingPhoto');
+    const button = $('packingVisionCheck');
+    const status = $('packingVisionResult');
+    const file = picker.files[0];
+    const tradeId = $('tradeId').value;
+    const expected = [...packingExpected(readTradeRows('give'))].map(([id, qty]) => ({
+        id, qty, name: db.stocks.find(stock => stock.id === id)?.name || '已删除物料'
+    }));
+    if (!file || !expected.length) {
+        status.textContent = '请先生成拣货清单，再拍摄或选择一张照片。';
+        return;
+    }
+    const url = URL.createObjectURL(file);
+    const photo = new Image();
+    button.disabled = true;
+    status.textContent = '正在加载设备端 AI 模型并核对照片…';
+    try {
+        photo.src = url;
+        await photo.decode();
+        packingVisionLoader ??= loadPackingVision().catch(error => {
+            packingVisionLoader = undefined;
+            throw error;
+        });
+        const { processor, model, RawImage } = await packingVisionLoader;
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1, 900 / Math.max(photo.naturalWidth, photo.naturalHeight));
+        canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
+        const context = canvas.getContext('2d');
+        context.drawImage(photo, 0, 0, canvas.width, canvas.height);
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+        const image = new RawImage(pixels.data, canvas.width, canvas.height, 4);
+        const names = expected.map((item, i) => [i + 1, item.name]);
+        const promptText = 'Count visible foreground freebies by these item IDs and names: ' + JSON.stringify(names) +
+            '. Use id 0 for extra items. Only count visible objects. Set uncertain true when identification or counting is unclear. ' +
+            'Return only JSON: {"items":[{"id":1,"count":1}],"uncertain":false}. Omit zero counts.';
+        const messages = [{ role: 'user', content: [{ type: 'image' }, { type: 'text', text: promptText }] }];
+        const prompt = processor.apply_chat_template(messages, { add_generation_prompt: true });
+        const inputs = await processor(prompt, [image], { do_image_splitting: false });
+        const output = await model.generate({ ...inputs, max_new_tokens: 220, do_sample: false });
+        const [raw] = processor.batch_decode(output.slice(null, [inputs.input_ids.dims.at(-1), null]), {
+            skip_special_tokens: true
+        });
+        const current = packingExpected(readTradeRows('give'));
+        if ($('tradeId').value === tradeId && picker.files[0] === file) {
+            status.textContent = current.size === expected.length && expected.every(item => current.get(item.id) === item.qty)
+                ? reportPackingVision(raw, expected) : '拣货清单已更新，请重新核对照片。';
+        }
+    } catch {
+        if ($('tradeId').value === tradeId && picker.files[0] === file) {
+            status.textContent = '请手动复核。AI 暂时无法读取照片或确认物料数量。';
+        }
+    } finally {
+        URL.revokeObjectURL(url);
+        button.disabled = false;
+    }
+}
