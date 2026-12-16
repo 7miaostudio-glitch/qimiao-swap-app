@@ -125,7 +125,8 @@
                 <h2>快速开始</h2>
                 <div class="row"><button class="btn" onclick="go('stock');openStock()">＋ 新增物料</button><button
                         class="btn alt" onclick="go('trades');openTrade()">＋ 登记交换</button></div>
-                <div class="row" style="margin-top:9px"><button class="btn" onclick="openOrder()">＋ 开始销售订单</button></div>
+                <div class="row" style="margin-top:9px"><button class="btn" onclick="openOrder()">＋ 开始销售订单</button><button
+                        class="btn alt" type="button" onclick="go('trades');document.getElementById('tradeListDisclosure').open=true">📦 打包</button></div>
             </div>
             <div class="stats">
                 <div class="stat"><small>📦 当前库存总数</small><b id="sTotal">0</b></div>
