@@ -92,6 +92,20 @@
         .folderBar,.tabs,.search {backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
         dialog {background:var(--cream);color:var(--ink)}
     </style>
+    <style>
+        #packing .packing-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+        #packing .packing-filters :is(input,select) { width:100%; min-height:44px }
+        #packing .packing-summary { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px }
+        #packing .packing-summary .chip { margin:0 }
+        #pickingPageItems { list-style:none; padding:0; margin:12px 0 }
+        #pickingPageItems li + li { border-top:1px solid var(--mist) }
+        #pickingPageItems label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; min-height:48px; margin:0; cursor:pointer }
+        #pickingPageItems input { width:20px; height:20px; margin:0 }
+        #pickingPageItems span { overflow-wrap:anywhere }
+        #pickingPageItems b { font-variant-numeric:tabular-nums }
+        #pickingPageCheck { width:100%; min-height:44px }
+        @media(max-width:560px) { #packing .packing-filters { grid-template-columns:1fr } }
+    </style>
 </head>
 
 <body>
@@ -137,12 +151,19 @@
         </section>
         <section id="packing" class="hidden">
             <div class="sectionTitle"><h2>拣货清单 · Pick List</h2></div>
-            <div class="panel">
-                <label for="pickingTrade">选择交换记录</label>
-                <select id="pickingTrade"></select>
-                <p id="pickingPageTotal" class="summary" role="status"></p>
+            <div class="panel packing-filters">
+                <div><label for="pickingSearch">搜索交换记录</label>
+                    <input id="pickingSearch" type="search" placeholder="互换名字、编号或 IG" autocomplete="off"></div>
+                <div><label for="pickingTrade">选择交换记录</label>
+                    <select id="pickingTrade"></select></div>
+            </div>
+            <div class="panel packing-checklist">
+                <div class="packing-summary">
+                    <strong id="pickingPageTotal"></strong>
+                    <span id="pickingProgress" class="chip" role="status" hidden></span>
+                </div>
                 <ul id="pickingPageItems"></ul>
-                <button id="pickingPageCheck" type="button" class="btn" disabled>打包后拍照核对</button>
+                <button id="pickingPageCheck" type="button" class="btn" disabled>📷 打包后拍照核对</button>
             </div>
         </section>
         <section id="stock" class="hidden">
