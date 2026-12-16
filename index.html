@@ -126,13 +126,23 @@
                 <div class="row"><button class="btn" onclick="go('stock');openStock()">＋ 新增物料</button><button
                         class="btn alt" onclick="go('trades');openTrade()">＋ 登记交换</button></div>
                 <div class="row" style="margin-top:9px"><button class="btn" onclick="openOrder()">＋ 开始销售订单</button><button
-                        class="btn alt" type="button" onclick="go('trades');document.getElementById('tradeListDisclosure').open=true">📦 打包</button></div>
+                        class="btn alt" type="button" onclick="go('packing')">📦 打包</button></div>
             </div>
             <div class="stats">
                 <div class="stat"><small>📦 当前库存总数</small><b id="sTotal">0</b></div>
                 <div class="stat"><small>💌 已交换送出</small><b id="sDone">0</b></div>
                 <div class="stat"><small>⏳ 待完成交换</small><b id="sPending">0</b></div>
                 <div class="stat"><small>🎀 可交换数量</small><b id="sAvailable">0</b></div>
+            </div>
+        </section>
+        <section id="packing" class="hidden">
+            <div class="sectionTitle"><h2>拣货清单 · Pick List</h2></div>
+            <div class="panel">
+                <label for="pickingTrade">选择交换记录</label>
+                <select id="pickingTrade"></select>
+                <p id="pickingPageTotal" class="summary" role="status"></p>
+                <ul id="pickingPageItems"></ul>
+                <button id="pickingPageCheck" type="button" class="btn" disabled>打包后拍照核对</button>
             </div>
         </section>
         <section id="stock" class="hidden">
@@ -314,7 +324,7 @@
         <div class="tabs-inner"><button class="tab active" data-tab="home"
                 onclick="go('home')"><span>🏠</span>首页</button><button class="tab" data-tab="stock"
                 onclick="go('stock')"><span>🎀</span>物料</button><button class="tab" data-tab="trades"
-                onclick="go('trades')"><span>💌</span>交换</button><button class="tab" data-tab="orders" onclick="go('orders')"><span>📥</span>订单</button><button class="tab" data-tab="query" onclick="go('query')"><span>🔎</span>查询</button><button class="tab" data-tab="mailing" onclick="go('mailing')"><span>📮</span>邮寄</button><button class="tab" data-tab="report"
+                onclick="go('trades')"><span>💌</span>交换</button><button class="tab" data-tab="packing" onclick="go('packing')"><span>📦</span>打包</button><button class="tab" data-tab="orders" onclick="go('orders')"><span>📥</span>订单</button><button class="tab" data-tab="query" onclick="go('query')"><span>🔎</span>查询</button><button class="tab" data-tab="mailing" onclick="go('mailing')"><span>📮</span>邮寄</button><button class="tab" data-tab="report"
                 onclick="go('report')"><span>📊</span>统计</button><button class="tab" data-tab="vipCode" onclick="go('vipCode')"><span>👥</span>互换名字</button></div>
     </nav>
     <script>
