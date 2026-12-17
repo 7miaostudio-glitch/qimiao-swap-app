@@ -589,6 +589,26 @@ async function loadPackingVision() {
 
 let packingVisionLoader;
 
+function packingVisualHint(name) {
+    const normalized = name.normalize('NFKC').toUpperCase().replace(/\s+/g, '');
+    const member = /^(?:G-?DRAGON|GD|权志龙|權志龍)/.test(normalized) ? 'GD'
+        : /^(?:TAEYANG|TY|太阳|太陽)/.test(normalized) ? 'TY'
+        : /^(?:DAESUNG|DS|大声|大聲)/.test(normalized) ? 'DS' : '';
+    const cups = {
+        GD: 'clear shot glass, blond cartoon face in a gray cat hood',
+        TY: 'clear shot glass, pink-haired cartoon face with glasses in a yellow lion hood',
+        DS: 'clear shot glass, bright blue-haired cartoon face in a yellow striped tiger hood'
+    };
+    const lights = {
+        GD: 'white star-shaped light, blond cartoon face wearing black sunglasses',
+        TY: 'white star-shaped light, pink-haired cartoon face',
+        DS: 'white star-shaped light, pale blue-gray-haired cartoon face'
+    };
+    if (/烧酒杯|燒酒杯|S[OH]O?JU?CUP|SOJUGLASS/.test(normalized) && member) return cups[member];
+    if (/小夜灯|小夜燈|NIGHTLIGHT/.test(normalized) && member) return lights[member];
+    return '';
+}
+
 function reportPackingVision(raw, expected) {
     const first = raw.indexOf('{');
     const last = raw.lastIndexOf('}');
@@ -657,7 +677,10 @@ async function checkPackingPhoto() {
         context.drawImage(photo, 0, 0, canvas.width, canvas.height);
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
         const image = new RawImage(pixels.data, canvas.width, canvas.height, 4);
-        const names = expected.map((item, i) => (i + 1) + ': ' + item.name).join('\n');
+        const names = expected.map((item, i) => {
+            const hint = packingVisualHint(item.name);
+            return (i + 1) + ': ' + item.name + (hint ? ' (' + hint + ')' : '');
+        }).join('\n');
         const ask = async (text, maxTokens) => {
             const messages = [{ role: 'user', content: [{ type: 'image' }, { type: 'text', text }] }];
             const prompt = processor.apply_chat_template(messages, { add_generation_prompt: true });
@@ -667,7 +690,7 @@ async function checkPackingPhoto() {
             return processor.decode(ids, { skip_special_tokens: true }).trim();
         };
         const raw = await ask(
-            'Look at the physical objects in the photo. Count only visible merchandise, not printed designs or reflections. ' +
+            'Look at the physical objects in the photo. Count each glass or light as one object. Ignore bags, ties, the printed face itself, shadows and reflections. Only count visible merchandise. ' +
             'Match each visible item to this list and distinguish GD, TY and DS only if their designs can actually be identified.\n' + names +
             '\nID 0 means extra merchandise. Omit IDs with zero visible items. Write CLEAR only if sure, otherwise UNCERTAIN. ' +
             'Then give ID=count pairs separated by commas. Use NONE if nothing can be identified. Do not guess.',
