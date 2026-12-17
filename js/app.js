@@ -45,7 +45,13 @@ function saveStock() { const id = $('stockId').value, name = $('stockName').valu
 
 function deleteStock() { const id = $('stockId').value; if (db.trades.some(t => giveItems(t).some(item => item.stockId === id)) || db.orders.some(order => order.type === 'sale' ? saleItems(order).some(item => item.stockId === id) : order.stockId === id)) return alert('这款物料已有交换或补货记录，请先删除关联记录'); if (confirm('确定删除这款物料吗？')) { db.stocks = db.stocks.filter(s => s.id !== id); persist(); closeStock() } }
 
-function closeTrade() { $('tradeForm').classList.add('hidden') }
+function closeTrade() {
+    $('tradeForm').classList.add('hidden');
+    if ($('packingPhoto')) {
+        $('packingPhoto').value = $('packingCameraPhoto').value = '';
+        showPackingPhotoPreview();
+    }
+}
 
 function openTrade(id = '', showPacking = false) { if (!folderStocks().length) return alert('请先在当前文件夹新增至少一种物料'); go('trades'); const t = db.trades.find(t => t.id === id); $('tradeForm').classList.remove('hidden'); $('tradeFormTitle').textContent = t ? '编辑交换' : '新增交换'; $('tradeId').value = id; resetTradeQuickFill(Boolean(t)); $('tradePerson').value = t?.person || ''; $('tradeAccount').value = t?.account || ''; $('tradeIgLink').value = t?.igLink || ''; $('tradePhone').value = t?.phone || ''; $('tradeWechat').value = t?.wechat || ''; $('tradeMethod').value = t ? (t.method || '邮寄') : '场地互换'; $('tradeStatus').value = t?.status || '已约定'; $('tradeChecked').checked = (t?.status === '已完成'); $('tradeDate').value = t?.date || new Date().toLocaleDateString('en-CA'); $('tradeNote').value = t?.note || ''; renderTradeRows('give', t ? giveItems(t) : [{ stockId: folderStocks()[0].id, qty: 1 }]); renderTradeRows('get', t ? receiveItems(t) : []); $('deleteTrade').classList.toggle('hidden', !t); renderPackingOrders(); openPackingCounts(t); const target = showPacking ? $('packingSop') : $('tradeForm'); if (showPacking) target.open = true; target.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (showPacking) target.querySelector('summary').focus({ preventScroll: true }) }
 
@@ -464,6 +470,14 @@ function readPackingCounts(items) {
     });
 }
 
+function showPackingPhotoPreview(file) {
+    const preview = $('packingPhotoPreview');
+    if (preview.src.startsWith('blob:')) URL.revokeObjectURL(preview.src);
+    if (file) preview.src = URL.createObjectURL(file);
+    else preview.removeAttribute('src');
+    preview.hidden = !file;
+}
+
 function openPackingCounts(trade) {
     if (!$('packingSop')) {
         $('tradePackingOrders').insertAdjacentHTML('beforebegin', `<details class="fieldGroup" id="packingSop">
@@ -477,10 +491,7 @@ function openPackingCounts(trade) {
                     <h3>拣货清单 · Picking List</h3>
                     <p id="packingPickTotal"></p>
                     <ul id="packingPickList"></ul>
-                    <h3>实点数量</h3>
-                    <div id="packingCounts"></div>
-                    <p id="packingCountStatus" role="status"></p>
-                    <h3>打包后拍照 · AI 复核</h3>
+                    <h3>打包照片</h3>
                     <div class="row" style="flex-wrap:wrap">
                         <button class="btn alt" type="button" id="packingPhotoUpload">上传照片</button>
                         <button class="btn alt" type="button" id="packingPhotoSnap">拍照</button>
@@ -490,6 +501,10 @@ function openPackingCounts(trade) {
                     <p id="packingPhotoSelection" role="status"></p>
                     <button class="btn alt" type="button" id="packingVisionCheck">AI 核对照片</button>
                     <p id="packingVisionResult" role="status" style="white-space:pre-line"></p>
+                    <img id="packingPhotoPreview" alt="当前交换记录的打包照片" style="max-width:100%;max-height:360px;margin:12px 0;object-fit:contain" hidden>
+                    <h3>实点数量</h3>
+                    <div id="packingCounts"></div>
+                    <p id="packingCountStatus" role="status"></p>
                 </details>`);
     }
     $('packingCounts').replaceChildren();
@@ -498,6 +513,7 @@ function openPackingCounts(trade) {
     const selection = $('packingPhotoSelection');
     const result = $('packingVisionResult');
     upload.value = camera.value = '';
+    showPackingPhotoPreview();
     selection.textContent = '尚未选择照片。';
     result.textContent = '';
     $('packingPhotoUpload').onclick = () => upload.click();
@@ -507,6 +523,7 @@ function openPackingCounts(trade) {
         input.onchange = () => {
             if (input.files[0]) other.value = '';
             const file = selectedPackingPhoto();
+            showPackingPhotoPreview(file);
             selection.textContent = file ? '已选择：' + file.name : '尚未选择照片。';
             result.textContent = '';
         };
