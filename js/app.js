@@ -592,8 +592,12 @@ let packingVisionLoader;
 function reportPackingVision(raw, expected) {
     const first = raw.indexOf('{');
     const last = raw.lastIndexOf('}');
-    if (first < 0 || last < first) throw Error('缺少可读取的辨识结果');
-    const response = JSON.parse(raw.slice(first, last + 1));
+    const compact = /^\s*(CLEAR|UNCERTAIN)\s*[:：]?\s*((?:\d+\s*=\s*\d+(?:\s*[,;\n]\s*)?)*|NONE)\s*$/i.exec(raw.replace(/\x60\x60\x60(?:text)?/gi, ''));
+    const response = compact ? {
+        uncertain: compact[1].toUpperCase() === 'UNCERTAIN',
+        items: [...compact[2].matchAll(/(\d+)\s*=\s*(\d+)/g)]
+            .map(([, id, count]) => ({ id: Number(id), count: Number(count) }))
+    } : first >= 0 && last >= first ? JSON.parse(raw.slice(first, last + 1)) : null;
     if (!Array.isArray(response?.items) || typeof response.uncertain !== 'boolean') throw Error('结果格式不完整');
     const counts = new Map();
     for (const row of response.items) {
@@ -646,30 +650,54 @@ async function checkPackingPhoto() {
         stage = 'inference';
         status.textContent = 'AI 正在识别物料和数量…';
         const canvas = document.createElement('canvas');
-        const scale = Math.min(1, 640 / Math.max(photo.naturalWidth, photo.naturalHeight));
+        const scale = Math.min(1, 768 / Math.max(photo.naturalWidth, photo.naturalHeight));
         canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
         canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
         const context = canvas.getContext('2d');
         context.drawImage(photo, 0, 0, canvas.width, canvas.height);
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
         const image = new RawImage(pixels.data, canvas.width, canvas.height, 4);
-        const names = expected.map((item, i) => [i + 1, item.name]);
-        const promptText = 'Count visible foreground freebies by these item IDs and names: ' + JSON.stringify(names) +
-            '. Use id 0 for extra items. Only count visible objects. Set uncertain true when identification or counting is unclear. ' +
-            'Return only JSON: {"items":[{"id":1,"count":1}],"uncertain":false}. Omit zero counts.';
-        const messages = [{ role: 'user', content: [{ type: 'image' }, { type: 'text', text: promptText }] }];
-        const prompt = processor.apply_chat_template(messages, { add_generation_prompt: true });
-        const inputs = await processor(prompt, [image], { do_image_splitting: false });
-        const output = await model.generate({ ...inputs, max_new_tokens: 220, do_sample: false });
+        const names = expected.map((item, i) => (i + 1) + ': ' + item.name).join('\n');
+        const ask = async (text, maxTokens) => {
+            const messages = [{ role: 'user', content: [{ type: 'image' }, { type: 'text', text }] }];
+            const prompt = processor.apply_chat_template(messages, { add_generation_prompt: true });
+            const inputs = await processor(prompt, [image], { do_image_splitting: false });
+            const output = await model.generate({ ...inputs, max_new_tokens: maxTokens, do_sample: false });
+            const ids = output.tolist()[0].slice(inputs.input_ids.dims.at(-1));
+            return processor.decode(ids, { skip_special_tokens: true }).trim();
+        };
+        const raw = await ask(
+            'Look at the physical objects in the photo. Count only visible merchandise, not printed designs or reflections. ' +
+            'Match each visible item to this list and distinguish GD, TY and DS only if their designs can actually be identified.\n' + names +
+            '\nID 0 means extra merchandise. Omit IDs with zero visible items. Write CLEAR only if sure, otherwise UNCERTAIN. ' +
+            'Then give ID=count pairs separated by commas. Use NONE if nothing can be identified. Do not guess.',
+            120
+        );
+        if (!isCurrent()) return;
         stage = 'result';
-        const generatedIds = output.tolist()[0].slice(inputs.input_ids.dims.at(-1));
-        const [raw] = processor.batch_decode([generatedIds], {
-            skip_special_tokens: true
-        });
+        let report;
+        try {
+            report = reportPackingVision(raw, expected);
+        } catch {
+            report = '';
+        }
+        if (!report || !/AI 识别 \d|其他物料：\d/.test(report)) {
+            status.textContent = '款式未能确认，AI 正在尝试清点照片里的总件数…';
+            const rawTotal = await ask(
+                'Count the separate physical merchandise items visible in this photo. Ignore packaging, reflections and printed pictures. ' +
+                'Reply with only the number, or UNKNOWN if you cannot tell.',
+                16
+            );
+            const number = /^(?:total\s*[:=]\s*)?(\d{1,3})(?:\s*(?:items?|objects?|pieces?))?\.?$/i.exec(rawTotal);
+            report = number
+                ? '请手动复核款式。照片中 AI 估计有 ' + Number(number[1]) + ' 件，清单应有 ' +
+                    expected.reduce((sum, item) => sum + item.qty, 0) + ' 件。'
+                : 'AI 无法可靠确认照片里的物料数量，请按拣货清单手动复核。';
+        }
         const current = packingExpected(readTradeRows('give'));
         if (isCurrent()) {
             status.textContent = current.size === expected.length && expected.every(item => current.get(item.id) === item.qty)
-                ? reportPackingVision(raw, expected) : '拣货清单已更新，请重新核对照片。';
+                ? report : '拣货清单已更新，请重新核对照片。';
         }
     } catch (error) {
         console.warn('Packing AI check failed at ' + stage, error);
