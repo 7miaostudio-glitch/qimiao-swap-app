@@ -481,17 +481,36 @@ function openPackingCounts(trade) {
                     <div id="packingCounts"></div>
                     <p id="packingCountStatus" role="status"></p>
                     <h3>打包后拍照 · AI 复核</h3>
-                    <label for="packingPhoto">拍摄或选择一张打包照片</label>
-                    <input id="packingPhoto" type="file" accept="image/*" capture="environment">
+                    <div class="row" style="flex-wrap:wrap">
+                        <button class="btn alt" type="button" id="packingPhotoUpload">上传照片</button>
+                        <button class="btn alt" type="button" id="packingPhotoSnap">拍照</button>
+                    </div>
+                    <input id="packingPhoto" type="file" accept="image/*" hidden>
+                    <input id="packingCameraPhoto" type="file" accept="image/*" capture="environment" hidden>
+                    <p id="packingPhotoSelection" role="status"></p>
                     <button class="btn alt" type="button" id="packingVisionCheck">AI 核对照片</button>
                     <p id="packingVisionResult" role="status" style="white-space:pre-line"></p>
                 </details>`);
     }
     $('packingCounts').replaceChildren();
-    $('packingPhoto').value = '';
-    $('packingVisionResult').textContent = '';
+    const upload = $('packingPhoto');
+    const camera = $('packingCameraPhoto');
+    const selection = $('packingPhotoSelection');
+    const result = $('packingVisionResult');
+    upload.value = camera.value = '';
+    selection.textContent = '尚未选择照片。';
+    result.textContent = '';
+    $('packingPhotoUpload').onclick = () => upload.click();
+    $('packingPhotoSnap').onclick = () => camera.click();
     $('packingVisionCheck').onclick = checkPackingPhoto;
-    $('packingPhoto').onchange = () => { $('packingVisionResult').textContent = ''; };
+    for (const [input, other] of [[upload, camera], [camera, upload]]) {
+        input.onchange = () => {
+            if (input.files[0]) other.value = '';
+            const file = selectedPackingPhoto();
+            selection.textContent = file ? '已选择：' + file.name : '尚未选择照片。';
+            result.textContent = '';
+        };
+    }
     $('packingSop').open = false;
     renderPackingCounts(Array.isArray(trade?.packingCounts) ? trade.packingCounts : []);
 }
@@ -590,11 +609,14 @@ function reportPackingVision(raw, expected) {
     return [matches ? 'AI 估计数量吻合，请确认实点数量。' : '请手动复核。', ...lines].join('\n');
 }
 
+function selectedPackingPhoto() {
+    return $('packingPhoto').files[0] || $('packingCameraPhoto').files[0];
+}
+
 async function checkPackingPhoto() {
-    const picker = $('packingPhoto');
     const button = $('packingVisionCheck');
     const status = $('packingVisionResult');
-    const file = picker.files[0];
+    const file = selectedPackingPhoto();
     const tradeId = $('tradeId').value;
     const expected = [...packingExpected(readTradeRows('give'))].map(([id, qty]) => ({
         id, qty, name: db.stocks.find(stock => stock.id === id)?.name || '已删除物料'
@@ -606,7 +628,7 @@ async function checkPackingPhoto() {
     const url = URL.createObjectURL(file);
     const photo = new Image();
     button.disabled = true;
-    const isCurrent = () => $('tradeId').value === tradeId && picker.files[0] === file;
+    const isCurrent = () => $('tradeId').value === tradeId && selectedPackingPhoto() === file;
     let stage = 'photo';
     status.textContent = '正在读取照片…';
     try {
