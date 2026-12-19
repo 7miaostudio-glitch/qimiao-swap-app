@@ -936,7 +936,7 @@ if (!dataApiReady) {
         if(change?.invite)tx.set(dbSdk.doc(inviteRef(s.uid),change.uid),change.invite);
       });
     }
-    window.verifyPackingPhotoSync = (tradeId, photo) => enqueue(async()=>{
+    window.verifyPackingPhotoSync = (tradeId, photo, status) => enqueue(async()=>{
       const s=session;
       assertSession(s);
       if(!s.vip||auth.currentUser.isAnonymous)throw Error('请先连接 STUDIO 管理员账号并启用 VIP 同步。');
@@ -949,7 +949,7 @@ if (!dataApiReady) {
       if(!photo)return;
       const snapshot=await dbSdk.getDocFromServer(lookupRef(owners[0]));
       assertSession(s);
-      if(!snapshot.data()?.records?.some(record=>record.id===tradeId&&record.packingPhoto===photo)){
+      if(!snapshot.data()?.records?.some(record=>record.id===tradeId&&record.packingPhoto===photo&&(!status||record.status===status))){
         throw Error('照片已留在 STUDIO，请检查同步状态后重试。');
       }
     });
