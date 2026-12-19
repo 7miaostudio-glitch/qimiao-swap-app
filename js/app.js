@@ -586,6 +586,21 @@ function openPackingCounts(trade) {
     renderPackingCounts(Array.isArray(trade?.packingCounts) ? trade.packingCounts : []);
 }
 
+function packingStockPhoto(stock) {
+    return /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(stock?.photo || '') ? stock.photo : '';
+}
+
+function packingThumbnail(src) {
+    const image = document.createElement('img');
+    image.src = src;
+    image.alt = '';
+    image.loading = 'lazy';
+    image.width = image.height = 48;
+    image.style.cssText = 'flex:none;object-fit:contain;border-radius:6px';
+    image.onerror = () => image.remove();
+    return image;
+}
+
 function renderPackingCounts(saved) {
     if (!$('packingCounts')) return;
     const items = readTradeRows('give');
@@ -594,8 +609,15 @@ function renderPackingCounts(saved) {
     const expectedItems = packingExpected(items);
     const list = [...expectedItems].map(([stockId, qty]) => {
         const row = document.createElement('li');
-        const name = db.stocks.find(stock => stock.id === stockId)?.name || '已删除物料';
-        row.textContent = name + ' × ' + qty;
+        const stock = db.stocks.find(item => item.id === stockId);
+        const photo = packingStockPhoto(stock);
+        if (photo) {
+            const thumbnail = packingThumbnail(photo);
+            thumbnail.style.verticalAlign = 'middle';
+            thumbnail.style.marginInlineEnd = '8px';
+            row.append(thumbnail);
+        }
+        row.append((stock?.name || '已删除物料') + ' × ' + qty);
         return row;
     });
     $('packingPickList').replaceChildren(...list);
@@ -720,7 +742,15 @@ function showPickingTrade() {
         tick.type = 'checkbox';
         tick.checked = picked.has(id);
         const name = document.createElement('span');
-        name.textContent = db.stocks.find(stock => stock.id === id)?.name || '已删除物料';
+        const stock = db.stocks.find(item => item.id === id);
+        const photo = packingStockPhoto(stock);
+        if (photo) {
+            name.style.cssText = 'display:flex;align-items:center;gap:8px;padding-block:4px';
+            name.append(packingThumbnail(photo));
+        }
+        const nameText = document.createElement('span');
+        nameText.textContent = stock?.name || '已删除物料';
+        name.append(nameText);
         const count = document.createElement('b');
         count.textContent = '× ' + qty;
         tick.addEventListener('change', () => {
@@ -738,16 +768,21 @@ function showPickingTrade() {
     const download = $('pickingPagePdf');
     if (download) {
         download.disabled = !items.length;
-        download.onclick = () => {
+        const exportPdf = async () => {
+            download.disabled = true;
             try {
-                downloadPickingPdf(trade.person, items.map(([id, qty]) => ({
-                    name: db.stocks.find(stock => stock.id === id)?.name || '已删除物料', qty
-                })));
+                await downloadPickingPdf(trade.person, items.map(([id, qty]) => {
+                    const stock = db.stocks.find(item => item.id === id);
+                    return { name: stock?.name || '已删除物料', qty, photo: packingStockPhoto(stock) };
+                }));
             } catch (error) {
                 console.error(error);
                 alert('无法生成拣货单 PDF，请重试。');
+            } finally {
+                if (download.onclick === exportPdf) download.disabled = false;
             }
         };
+        download.onclick = items.length ? exportPdf : null;
     }
     const check = $('pickingPageCheck');
     check.disabled = !items.length;
@@ -755,7 +790,18 @@ function showPickingTrade() {
 }
 
 
-function downloadPickingPdf(name, items) {
+async function downloadPickingPdf(name, items) {
+    const pictures = await Promise.all(items.map(async item => {
+        if (!item.photo) return null;
+        const picture = new Image();
+        picture.src = item.photo;
+        try {
+            await picture.decode();
+            return picture;
+        } catch {
+            return null;
+        }
+    }));
     const width = 105 * 72 / 25.4;
     const height = 148 * 72 / 25.4;
     const canvas = document.createElement('canvas');
@@ -820,11 +866,14 @@ function downloadPickingPdf(name, items) {
     };
 
     page();
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
+        const picture = pictures[index];
+        const textX = margin + (picture ? 61 : 23);
+        const rowMinimum = picture ? 42 : 28;
         ctx.font = '12px ' + font;
-        const lines = wrap(item.name, right - margin - 68);
+        const lines = wrap(item.name, right - textX - 45);
         for (let offset = 0; offset < lines.length;) {
-            if (y + 28 > height - 40) {
+            if (y + rowMinimum > height - 40) {
                 finish();
                 page();
                 ctx.font = '12px ' + font;
@@ -834,15 +883,21 @@ function downloadPickingPdf(name, items) {
                 ctx.strokeStyle = '#222';
                 ctx.lineWidth = 0.85;
                 ctx.strokeRect(margin + 2, y + 2, 11, 11);
+                if (picture) {
+                    const ratio = 32 / Math.max(picture.naturalWidth, picture.naturalHeight);
+                    const drawWidth = picture.naturalWidth * ratio;
+                    const drawHeight = picture.naturalHeight * ratio;
+                    ctx.drawImage(picture, margin + 23 + (32 - drawWidth) / 2, y + (32 - drawHeight) / 2, drawWidth, drawHeight);
+                }
                 ctx.textAlign = 'right';
                 ctx.fillText(String(item.qty), right, y + 1, 37);
                 ctx.textAlign = 'left';
             }
             for (let i = 0; i < length; i++) {
-                ctx.fillText(lines[offset + i], margin + 23, y + 1 + i * 15);
+                ctx.fillText(lines[offset + i], textX, y + 1 + i * 15);
             }
             offset += length;
-            y += Math.max(28, length * 15 + 9);
+            y += Math.max(rowMinimum, length * 15 + 9);
             line(y - 5);
         }
     }
