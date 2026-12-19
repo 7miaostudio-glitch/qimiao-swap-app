@@ -478,6 +478,59 @@ function showPackingPhotoPreview(file) {
     preview.hidden = !file;
 }
 
+async function uploadPackingPhoto() {
+    const tradeId = $('tradeId').value;
+    const file = selectedPackingPhoto();
+    const status = $('packingPhotoSelection');
+    const button = $('packingPhotoSend');
+    const verify = window.verifyPackingPhotoSync;
+    if (!file || !tradeId) { status.textContent = '请先保存交换记录，再选择打包照片。'; return; }
+    if (!verify) { status.textContent = '请连接 STUDIO 的 Firebase 同步后重试。'; return; }
+    const current = () => $('tradeId').value === tradeId && selectedPackingPhoto() === file;
+    const url = URL.createObjectURL(file);
+    button.disabled = true;
+    status.textContent = '正在确认这笔交换的登录资料…';
+    try {
+        await verify(tradeId);
+        if (!current()) return;
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        if (!current()) return;
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        let photo = '';
+        for (const size of [800, 640, 480, 360, 240]) {
+            const scale = Math.min(1, size / Math.max(image.naturalWidth, image.naturalHeight));
+            canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+            canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+            context.fillStyle = '#fff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            photo = canvas.toDataURL('image/jpeg', 0.72);
+            if (photo.length <= 32000) break;
+        }
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo) || photo.length > 32000) throw Error('照片压缩失败，请换一张照片。');
+        const trade = db.trades.find(record => record.id === tradeId);
+        if (!trade) throw Error('这笔交换记录已经变更，请重新打开。');
+        const previous = trade.packingPhoto;
+        trade.packingPhoto = photo;
+        if (!persist()) {
+            if (previous === undefined) delete trade.packingPhoto;
+            else trade.packingPhoto = previous;
+            throw Error('照片未保存，请检查本机储存空间。');
+        }
+        if (current()) status.textContent = '正在同步照片到 QIMIAO BIGBANG…';
+        await verify(tradeId, photo);
+        if (current()) status.textContent = '打包照片已同步到 QIMIAO BIGBANG。';
+    } catch (error) {
+        if (current()) status.textContent = error.message || '照片同步失败，请重试。';
+    } finally {
+        URL.revokeObjectURL(url);
+        button.disabled = false;
+    }
+}
+
 function openPackingCounts(trade) {
     if (!$('packingSop')) {
         $('tradePackingOrders').insertAdjacentHTML('beforebegin', `<details class="fieldGroup" id="packingSop">
@@ -499,6 +552,7 @@ function openPackingCounts(trade) {
                     <input id="packingPhoto" type="file" accept="image/*" hidden>
                     <input id="packingCameraPhoto" type="file" accept="image/*" capture="environment" hidden>
                     <p id="packingPhotoSelection" role="status"></p>
+                    <button class="btn" type="button" id="packingPhotoSend">同步打包照片到 QIMIAO BIGBANG</button>
                     <img id="packingPhotoPreview" alt="当前交换记录的打包照片" style="max-width:100%;max-height:360px;margin:12px 0;object-fit:contain" hidden>
                     <h3>实点数量</h3>
                     <div id="packingCounts"></div>
@@ -511,7 +565,13 @@ function openPackingCounts(trade) {
     const selection = $('packingPhotoSelection');
     upload.value = camera.value = '';
     showPackingPhotoPreview();
-    selection.textContent = '尚未选择照片。';
+    selection.textContent = trade?.packingPhoto ? '已保存一张打包照片。选新照片可替换。' : '尚未选择照片。';
+    if (trade?.packingPhoto) {
+        const preview = $('packingPhotoPreview');
+        preview.src = trade.packingPhoto;
+        preview.hidden = false;
+    }
+    $('packingPhotoSend').onclick = uploadPackingPhoto;
     $('packingPhotoUpload').onclick = () => upload.click();
     $('packingPhotoSnap').onclick = () => camera.click();
     for (const [input, other] of [[upload, camera], [camera, upload]]) {
