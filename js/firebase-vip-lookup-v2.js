@@ -879,12 +879,14 @@ if (!dataApiReady) {
     const lookupRef=uid=>dbSdk.doc(eventRef,'lookup',uid);
     const linkRef=uid=>dbSdk.doc(firestore,'users',uid,'appData','vip_lookup_links');
     const validUid=u=>typeof u==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(u);
-    function lookupRows(data,ids){
+    const isPackingPhoto=value=>typeof value==='string'&&value.length<=32000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+    function lookupRows(data,ids,photoIds){
       const folder=data.folders.find(f=>f.id==='big-bang')||data.folders.find(f=>f.name.trim().toLowerCase()==='big bang');
       if(!folder)return [];
       return data.trades.filter(t=>t.folderId===folder.id&&ids.has(String(t.id))).map(t=>({
         id:String(t.id),status:String(t.status||''),date:String(t.date||''),
         name:String(t.person||'').trim(),
+        ...(photoIds?.has(String(t.id))&&isPackingPhoto(t.packingPhoto)?{packingPhoto:t.packingPhoto}:{}),
         contact:[t.phone&&'电话：'+String(t.phone).trim(),t.wechat&&'微信：'+String(t.wechat).trim()].filter(Boolean).join(' · '),
         ig:String(t.account||'').trim(),
         give:(Array.isArray(t.giveItems)?t.giveItems:t.stockId?[{stockId:t.stockId,qty:t.qty}]:[]).map(i=>({name:String(data.stocks.find(s=>s.id===i.stockId)?.name||'已删除物料'),qty:Math.max(0,Math.floor(Number(i.qty)||0))})),
@@ -920,14 +922,37 @@ if (!dataApiReady) {
         }
         const uids=[...new Set([...prior.filter(validUid),...next.map(x=>x.uid)])];
         if(uids.length>300||next.length>2000)throw Error('VIP 关联数量超限');
+        const owners=new Map();
+        for(const {tradeId,uid} of next){
+          if(!owners.has(tradeId))owners.set(tradeId,new Set());
+          owners.get(tradeId).add(uid);
+        }
         for(const uid of uids){
           const ids=new Set(next.filter(x=>x.uid===uid).map(x=>x.tradeId));
-          tx.set(lookupRef(uid),{records:lookupRows(data,ids),updatedAt:dbSdk.serverTimestamp()});
+          const photoIds=new Set([...ids].filter(id=>owners.get(id).size===1));
+          tx.set(lookupRef(uid),{records:lookupRows(data,ids,photoIds),updatedAt:dbSdk.serverTimestamp()});
         }
         if(change)tx.set(linkRef(s.uid),{links:next,uids});
         if(change?.invite)tx.set(dbSdk.doc(inviteRef(s.uid),change.uid),change.invite);
       });
     }
+    window.verifyPackingPhotoSync = (tradeId, photo) => enqueue(async()=>{
+      const s=session;
+      assertSession(s);
+      if(!s.vip||auth.currentUser.isAnonymous)throw Error('请先连接 STUDIO 管理员账号并启用 VIP 同步。');
+      if(!bigBangTrades(window.getAppDb()).some(trade=>String(trade.id)===tradeId))throw Error('请先保存这笔 BIGBANG 交换记录。');
+      const links=(await dbSdk.getDocFromServer(linkRef(s.uid))).data()?.links;
+      assertSession(s);
+      if(!Array.isArray(links))throw Error('请先为这笔交换记录建立对方的登录资料。');
+      const owners=[...new Set(links.filter(link=>link.tradeId===tradeId&&validUid(link.uid)).map(link=>link.uid))];
+      if(owners.length!==1)throw Error('需要为这笔交换记录确认唯一的 VIP 登录资料。');
+      if(!photo)return;
+      const snapshot=await dbSdk.getDocFromServer(lookupRef(owners[0]));
+      assertSession(s);
+      if(!snapshot.data()?.records?.some(record=>record.id===tradeId&&record.packingPhoto===photo)){
+        throw Error('照片已留在 STUDIO，请检查同步状态后重试。');
+      }
+    });
     document.getElementById('vipLookupLoad').onclick=()=>{try{assertSession(session);populateLookup();uiStatus('请选择已核实身份的交换记录');}catch(e){uiStatus(e.message)}};
     for(const [id,revoke] of [['vipLookupLink',false],['vipLookupRevoke',true]])document.getElementById(id).onclick=async()=>{
       const s=session;try{assertSession(s);if(!s.vip)throw Error('请先启用 VIP 同步');
