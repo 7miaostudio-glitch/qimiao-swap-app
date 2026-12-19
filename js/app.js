@@ -5,9 +5,9 @@
 function statusPillClass(status) { return status === '已完成' ? 'status-complete' : status === '已取消' ? 'status-cancelled' : '' }
 function statusFieldClass(status) { return status === '已完成' ? 'field-complete' : status === '已取消' ? 'field-cancelled' : '' }
 
-function go(id) { document.querySelectorAll('.tab[data-tab]').forEach(button => { const active = button.dataset.tab === id; $(button.dataset.tab).classList.toggle('hidden', !active); button.classList.toggle('active', active) }); window.scrollTo(0, 0); render(); if (id === 'packing') renderPickingPage() }
+function go(id) { document.querySelectorAll('.tab[data-tab]').forEach(button => { const active = button.dataset.tab === id; $(button.dataset.tab).classList.toggle('hidden', !active); button.classList.toggle('active', active) }); window.scrollTo(0, 0); render() }
 
-function render() { renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); renderTradeList(); $('reportList').innerHTML = folderStocks().map(s => { const a = sums(s.id); return `<div class="panel"><strong>${esc(s.name)}</strong><div class="summary" style="margin-top:9px">库存总数：${stockTotal(s.id)}　｜　已交换：${a.done}<br>待完成：${a.pending}　｜　实际剩余：${stockTotal(s.id) - a.done}<br><b>可交换：${stockTotal(s.id) - a.done - a.pending}</b></div></div>` }).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades(); renderPackingOrders() }
+function render() { renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); renderTradeList(); if ($('packing') && !$('packing').classList.contains('hidden')) renderPickingPage(); $('reportList').innerHTML = folderStocks().map(s => { const a = sums(s.id); return `<div class="panel"><strong>${esc(s.name)}</strong><div class="summary" style="margin-top:9px">库存总数：${stockTotal(s.id)}　｜　已交换：${a.done}<br>待完成：${a.pending}　｜　实际剩余：${stockTotal(s.id) - a.done}<br><b>可交换：${stockTotal(s.id) - a.done - a.pending}</b></div></div>` }).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades(); renderPackingOrders() }
 
 
 
@@ -650,20 +650,50 @@ function selectedPackingPhoto() {
 
 const pickedPackingItems = new Map();
 
+function filterPickingTrades(trades, { query, date, method, status }) {
+    return trades.filter(trade =>
+        (!date || (date === 'undated' ? !trade.date : trade.date === date)) &&
+        (!method || (trade.method || '邮寄') === method) &&
+        (!status || trade.status === status) &&
+        (!query || [trade.person, trade.account].some(value => String(value || '').normalize('NFKC').toLowerCase().includes(query)))
+    );
+}
+
 function renderPickingPage() {
     const select = $('pickingTrade');
     const search = $('pickingSearch');
+    const date = $('pickingFilterDate');
+    const method = $('pickingFilterMethod');
+    const status = $('pickingFilterStatus');
+    const clear = $('pickingFilterClear');
+    const result = $('pickingFilterResult');
     const current = select.value;
-    const query = search?.value.trim().normalize('NFKC').toLowerCase() || '';
-    const trades = orderedTrades().filter(trade =>
-        [trade.person, trade.account].some(value => String(value || '').normalize('NFKC').toLowerCase().includes(query))
-    );
+    const all = orderedTrades();
+    if (date) {
+        const previousDate = date.value;
+        const dates = [...new Set(all.map(trade => trade.date).filter(Boolean))].sort();
+        date.replaceChildren(new Option('全部日期', ''), ...dates.map(value => new Option(formatDate(value), value)));
+        if (all.some(trade => !trade.date)) date.add(new Option('未定日期', 'undated'));
+        date.value = [...date.options].some(option => option.value === previousDate) ? previousDate : '';
+    }
+    const trades = filterPickingTrades(all, {
+        query: search?.value.trim().normalize('NFKC').toLowerCase() || '',
+        date: date?.value, method: method?.value, status: status?.value
+    });
     select.replaceChildren(new Option(trades.length ? '请选择交换记录' : '没有符合的交换记录', ''), ...trades.map(trade =>
         new Option([trade.person, formatDate(trade.date), trade.status].filter(Boolean).join(' · '), trade.id)
     ));
     select.value = trades.some(trade => trade.id === current) ? current : trades[0]?.id || '';
     select.onchange = showPickingTrade;
     if (search) search.oninput = renderPickingPage;
+    for (const filter of [date, method, status]) {
+        if (filter) filter.onchange = renderPickingPage;
+    }
+    if (result) result.textContent = '符合条件：' + trades.length + ' 笔';
+    if (clear) clear.onclick = () => {
+        for (const input of [search, date, method, status]) input.value = '';
+        renderPickingPage();
+    };
     showPickingTrade();
 }
 
