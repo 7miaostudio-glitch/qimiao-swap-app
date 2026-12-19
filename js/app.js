@@ -499,8 +499,6 @@ function openPackingCounts(trade) {
                     <input id="packingPhoto" type="file" accept="image/*" hidden>
                     <input id="packingCameraPhoto" type="file" accept="image/*" capture="environment" hidden>
                     <p id="packingPhotoSelection" role="status"></p>
-                    <button class="btn alt" type="button" id="packingVisionCheck">AI 核对照片</button>
-                    <p id="packingVisionResult" role="status" style="white-space:pre-line"></p>
                     <img id="packingPhotoPreview" alt="当前交换记录的打包照片" style="max-width:100%;max-height:360px;margin:12px 0;object-fit:contain" hidden>
                     <h3>实点数量</h3>
                     <div id="packingCounts"></div>
@@ -511,21 +509,17 @@ function openPackingCounts(trade) {
     const upload = $('packingPhoto');
     const camera = $('packingCameraPhoto');
     const selection = $('packingPhotoSelection');
-    const result = $('packingVisionResult');
     upload.value = camera.value = '';
     showPackingPhotoPreview();
     selection.textContent = '尚未选择照片。';
-    result.textContent = '';
     $('packingPhotoUpload').onclick = () => upload.click();
     $('packingPhotoSnap').onclick = () => camera.click();
-    $('packingVisionCheck').onclick = checkPackingPhoto;
     for (const [input, other] of [[upload, camera], [camera, upload]]) {
         input.onchange = () => {
             if (input.files[0]) other.value = '';
             const file = selectedPackingPhoto();
             showPackingPhotoPreview(file);
             selection.textContent = file ? '已选择：' + file.name : '尚未选择照片。';
-            result.textContent = '';
         };
     }
     $('packingSop').open = false;
@@ -590,171 +584,8 @@ new MutationObserver(() => renderPackingCounts()).observe($('giveRows'), {
 });
 
 
-async function loadPackingVision() {
-  const { env, AutoProcessor, AutoModelForVision2Seq, RawImage } =
-    await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js');
-  env.allowLocalModels = false;
-  env.backends.onnx.wasm.numThreads = 1;
-  const modelId = 'HuggingFaceTB/SmolVLM-256M-Instruct';
-  const processor = await AutoProcessor.from_pretrained(modelId);
-  const model = await AutoModelForVision2Seq.from_pretrained(modelId, {
-    device: 'wasm',
-    dtype: { embed_tokens: 'q8', vision_encoder: 'q4', decoder_model_merged: 'q4' }
-  });
-  return { processor, model, RawImage };
-}
-
-let packingVisionLoader;
-
-function packingVisualHint(name) {
-    const normalized = name.normalize('NFKC').toUpperCase().replace(/\s+/g, '');
-    const member = /^(?:G-?DRAGON|GD|权志龙|權志龍)/.test(normalized) ? 'GD'
-        : /^(?:TAEYANG|TY|太阳|太陽)/.test(normalized) ? 'TY'
-        : /^(?:DAESUNG|DS|大声|大聲)/.test(normalized) ? 'DS' : '';
-    const cups = {
-        GD: 'clear shot glass, blond cartoon face in a gray cat hood',
-        TY: 'clear shot glass, pink-haired cartoon face with glasses in a yellow lion hood',
-        DS: 'clear shot glass, bright blue-haired cartoon face in a yellow striped tiger hood'
-    };
-    const lights = {
-        GD: 'white star-shaped light, blond cartoon face wearing black sunglasses',
-        TY: 'white star-shaped light, pink-haired cartoon face',
-        DS: 'white star-shaped light, pale blue-gray-haired cartoon face'
-    };
-    if (/烧酒杯|燒酒杯|S[OH]O?JU?CUP|SOJUGLASS/.test(normalized) && member) return cups[member];
-    if (/小夜灯|小夜燈|NIGHTLIGHT/.test(normalized) && member) return lights[member];
-    return '';
-}
-
-function reportPackingVision(raw, expected) {
-    const first = raw.indexOf('{');
-    const last = raw.lastIndexOf('}');
-    const compact = /^\s*(CLEAR|UNCERTAIN)\s*[:：]?\s*((?:\d+\s*=\s*\d+(?:\s*[,;\n]\s*)?)*|NONE)\s*$/i.exec(raw.replace(/\x60\x60\x60(?:text)?/gi, ''));
-    const response = compact ? {
-        uncertain: compact[1].toUpperCase() === 'UNCERTAIN',
-        items: [...compact[2].matchAll(/(\d+)\s*=\s*(\d+)/g)]
-            .map(([, id, count]) => ({ id: Number(id), count: Number(count) }))
-    } : first >= 0 && last >= first ? JSON.parse(raw.slice(first, last + 1)) : null;
-    if (!Array.isArray(response?.items) || typeof response.uncertain !== 'boolean') throw Error('结果格式不完整');
-    const counts = new Map();
-    for (const row of response.items) {
-        const id = typeof row?.id === 'string' && /^\d+$/.test(row.id) ? Number(row.id) : row?.id;
-        const count = typeof row?.count === 'string' && /^\d+$/.test(row.count) ? Number(row.count) : row?.count;
-        if (!Number.isInteger(id) || id < 0 || id > expected.length ||
-            !Number.isSafeInteger(count) || count < 1 || counts.has(id)) throw Error('无法确认物料或数量');
-        counts.set(id, count);
-    }
-    const matches = !response.uncertain && !counts.has(0) && expected.every((item, i) => counts.get(i + 1) === item.qty);
-    const lines = expected.map((item, i) => item.name + '：应有 ' + item.qty + ' 件 · AI 识别 ' + (counts.get(i + 1) ?? '未识别'));
-    if (counts.has(0)) lines.push('其他物料：' + counts.get(0) + ' 件');
-    return [matches ? 'AI 估计数量吻合，请确认实点数量。' : '请手动复核。', ...lines].join('\n');
-}
-
 function selectedPackingPhoto() {
     return $('packingPhoto').files[0] || $('packingCameraPhoto').files[0];
-}
-
-async function checkPackingPhoto() {
-    const button = $('packingVisionCheck');
-    const status = $('packingVisionResult');
-    const file = selectedPackingPhoto();
-    const tradeId = $('tradeId').value;
-    const expected = [...packingExpected(readTradeRows('give'))].map(([id, qty]) => ({
-        id, qty, name: db.stocks.find(stock => stock.id === id)?.name || '已删除物料'
-    }));
-    if (!file || !expected.length) {
-        status.textContent = '请先生成拣货清单，再拍摄或选择一张照片。';
-        return;
-    }
-    const url = URL.createObjectURL(file);
-    const photo = new Image();
-    button.disabled = true;
-    const isCurrent = () => $('tradeId').value === tradeId && selectedPackingPhoto() === file;
-    let stage = 'photo';
-    status.textContent = '正在读取照片…';
-    try {
-        photo.src = url;
-        await photo.decode();
-        if (!isCurrent()) return;
-        stage = 'model';
-        status.textContent = '正在加载设备端 AI 模型，首次使用需下载…';
-        packingVisionLoader ??= loadPackingVision().catch(error => {
-            packingVisionLoader = undefined;
-            throw error;
-        });
-        const { processor, model, RawImage } = await packingVisionLoader;
-        if (!isCurrent()) return;
-        stage = 'inference';
-        status.textContent = 'AI 正在识别物料和数量…';
-        const canvas = document.createElement('canvas');
-        const scale = Math.min(1, 768 / Math.max(photo.naturalWidth, photo.naturalHeight));
-        canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
-        const context = canvas.getContext('2d');
-        context.drawImage(photo, 0, 0, canvas.width, canvas.height);
-        const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-        const image = new RawImage(pixels.data, canvas.width, canvas.height, 4);
-        const names = expected.map((item, i) => {
-            const hint = packingVisualHint(item.name);
-            return (i + 1) + ': ' + item.name + (hint ? ' (' + hint + ')' : '');
-        }).join('\n');
-        const ask = async (text, maxTokens) => {
-            const messages = [{ role: 'user', content: [{ type: 'image' }, { type: 'text', text }] }];
-            const prompt = processor.apply_chat_template(messages, { add_generation_prompt: true });
-            const inputs = await processor(prompt, [image], { do_image_splitting: false });
-            const output = await model.generate({ ...inputs, max_new_tokens: maxTokens, do_sample: false });
-            const ids = output.tolist()[0].slice(inputs.input_ids.dims.at(-1));
-            return processor.decode(ids, { skip_special_tokens: true }).trim();
-        };
-        const raw = await ask(
-            'Look at the physical objects in the photo. Count each glass or light as one object. Ignore bags, ties, the printed face itself, shadows and reflections. Only count visible merchandise. ' +
-            'Match each visible item to this list and distinguish GD, TY and DS only if their designs can actually be identified.\n' + names +
-            '\nID 0 means extra merchandise. Omit IDs with zero visible items. Write CLEAR only if sure, otherwise UNCERTAIN. ' +
-            'Then give ID=count pairs separated by commas. Use NONE if nothing can be identified. Do not guess.',
-            120
-        );
-        if (!isCurrent()) return;
-        stage = 'result';
-        let report;
-        try {
-            report = reportPackingVision(raw, expected);
-        } catch {
-            report = '';
-        }
-        if (!report || !/AI 识别 \d|其他物料：\d/.test(report)) {
-            status.textContent = '款式未能确认，AI 正在尝试清点照片里的总件数…';
-            const rawTotal = await ask(
-                'Count the separate physical merchandise items visible in this photo. Ignore packaging, reflections and printed pictures. ' +
-                'Reply with only the number, or UNKNOWN if you cannot tell.',
-                16
-            );
-            const number = /^(?:total\s*[:=]\s*)?(\d{1,3})(?:\s*(?:items?|objects?|pieces?))?\.?$/i.exec(rawTotal);
-            report = number
-                ? '请手动复核款式。照片中 AI 估计有 ' + Number(number[1]) + ' 件，清单应有 ' +
-                    expected.reduce((sum, item) => sum + item.qty, 0) + ' 件。'
-                : 'AI 无法可靠确认照片里的物料数量，请按拣货清单手动复核。';
-        }
-        const current = packingExpected(readTradeRows('give'));
-        if (isCurrent()) {
-            status.textContent = current.size === expected.length && expected.every(item => current.get(item.id) === item.qty)
-                ? report : '拣货清单已更新，请重新核对照片。';
-        }
-    } catch (error) {
-        console.warn('Packing AI check failed at ' + stage, error);
-        if (stage === 'inference') packingVisionLoader = undefined;
-        if (isCurrent()) {
-            const messages = {
-                photo: '照片读取失败。请重新选择照片，或换一张 JPG / PNG。',
-                model: 'AI 模型未能加载。请检查网络后重试。',
-                inference: '这台设备未能完成 AI 识别。可以重试，或用实点数量继续核对。',
-                result: 'AI 已读取照片，但没能可靠确认款式和数量。请手动复核，或把物料分开再拍。'
-            };
-            status.textContent = messages[stage];
-        }
-    } finally {
-        URL.revokeObjectURL(url);
-        button.disabled = false;
-    }
 }
 
 const pickedPackingItems = new Map();
