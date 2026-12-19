@@ -466,6 +466,62 @@ function showPackingPhotoPreview(file) {
     preview.hidden = !file;
 }
 
+const packingPhotoMaxBytes = 300_000_000;
+const packingPhotoMaxDataLength = 32000;
+
+async function compressPackingPhoto(file, url) {
+    let bitmap;
+    if (file.size > 20_000_000 && typeof createImageBitmap === 'function') {
+        try {
+            bitmap = await createImageBitmap(file, { resizeWidth: 960, resizeQuality: 'high' });
+        } catch {
+            // Use the browser's image decoder if resized bitmap decoding is unavailable.
+        }
+    }
+    try {
+        let image = bitmap;
+        if (!image) {
+            image = new Image();
+            image.src = url;
+            try {
+                await image.decode();
+            } catch {
+                throw Error('这台设备无法读取该照片。请换用 JPG、PNG，或用相机重新拍摄。');
+            }
+        }
+        const width = bitmap ? bitmap.width : image.naturalWidth;
+        const height = bitmap ? bitmap.height : image.naturalHeight;
+        if (!width || !height) throw Error('这张照片没有可读取的尺寸。');
+
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        if (!context) throw Error('设备暂时无法处理照片，请刷新后重试。');
+        const maxJpegBytes = Math.floor((packingPhotoMaxDataLength - 'data:image/jpeg;base64,'.length) / 4) * 3;
+        for (const size of [960, 720, 540, 400, 300, 220, 160, 112, 80]) {
+            const scale = Math.min(1, size / Math.max(width, height));
+            canvas.width = Math.max(1, Math.round(width * scale));
+            canvas.height = Math.max(1, Math.round(height * scale));
+            context.fillStyle = '#fff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            for (const quality of [0.82, 0.64, 0.48, 0.32]) {
+                const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+                if (!jpeg || jpeg.type !== 'image/jpeg' || jpeg.size > maxJpegBytes) continue;
+                const photo = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result);
+                    reader.onerror = () => reject(Error('处理照片时读取失败，请重试。'));
+                    reader.readAsDataURL(jpeg);
+                });
+                if (photo.length <= packingPhotoMaxDataLength) return photo;
+            }
+        }
+        throw Error('设备未能生成可同步的照片，请重试，或换一张照片。');
+    } finally {
+        bitmap?.close();
+    }
+}
+
 async function uploadPackingPhoto() {
     const tradeId = $('tradeId').value;
     const file = selectedPackingPhoto();
@@ -474,6 +530,7 @@ async function uploadPackingPhoto() {
     const verify = window.verifyPackingPhotoSync;
     if (button.disabled) return;
     if (!file || !tradeId) { status.textContent = '请先保存交换记录，再选择打包照片。'; return; }
+    if (file.size > packingPhotoMaxBytes) { status.textContent = '单张照片最多 300 MB，请选择较小的照片。'; return; }
     if (!verify) { button.hidden = false; status.textContent = '请连接 STUDIO 的 Firebase 同步后重试。'; return; }
     const pickers = [$('packingPhotoUpload'), $('packingPhotoSnap')];
     const current = () => $('tradeId').value === tradeId && selectedPackingPhoto() === file;
@@ -484,24 +541,14 @@ async function uploadPackingPhoto() {
     try {
         await verify(tradeId);
         if (!current()) return;
-        const image = new Image();
-        image.src = url;
-        await image.decode();
+        status.textContent = '正在压缩照片…';
+        const photo = await compressPackingPhoto(file, url);
         if (!current()) return;
-        const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        let photo = '';
-        for (const size of [800, 640, 480, 360, 240]) {
-            const scale = Math.min(1, size / Math.max(image.naturalWidth, image.naturalHeight));
-            canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-            canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-            context.fillStyle = '#fff';
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            context.drawImage(image, 0, 0, canvas.width, canvas.height);
-            photo = canvas.toDataURL('image/jpeg', 0.72);
-            if (photo.length <= 32000) break;
+        if (file.size > 20_000_000) {
+            const preview = $('packingPhotoPreview');
+            preview.src = photo;
+            preview.hidden = false;
         }
-        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo) || photo.length > 32000) throw Error('照片压缩失败，请换一张照片。');
         const trade = db.trades.find(record => record.id === tradeId);
         if (!trade || trade.status === '已取消') throw Error('这笔交换已取消或变更，请重新打开。');
         const previous = trade.packingPhoto;
@@ -554,6 +601,7 @@ function openPackingSop(trade) {
                     <p id="packingPickTotal"></p>
                     <ul id="packingPickList"></ul>
                     <h3>打包照片</h3>
+                    <p class="note">单张照片最多 300 MB，选图后会自动压缩并同步。</p>
                     <div class="row" style="flex-wrap:wrap">
                         <button class="btn alt" type="button" id="packingPhotoUpload">上传照片</button>
                         <button class="btn alt" type="button" id="packingPhotoSnap">拍照</button>
@@ -584,7 +632,7 @@ function openPackingSop(trade) {
         input.onchange = () => {
             if (input.files[0]) other.value = '';
             const file = selectedPackingPhoto();
-            showPackingPhotoPreview(file);
+            showPackingPhotoPreview(file && file.size <= 20_000_000 ? file : undefined);
             selection.textContent = file ? '已选择：' + file.name : '尚未选择照片。';
             if (file) void uploadPackingPhoto();
         };
