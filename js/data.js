@@ -57,8 +57,10 @@ window.toggleTheme = function () {
 setTheme(localStorage.getItem(THEME_KEY) || 'light');
 
 function formatDate(value) {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
-    return match ? `${match[3]}/${match[2]}/${match[1]}` : String(value || '');
+    const date = String(value || '');
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    const display = match ? `${match[3]}/${match[2]}/${match[1]}` : date;
+    return display === '19/12/2026' ? 'PRE CONCERT EVENT ' + display : display;
 }
 
 function folderStocks() { return db.stocks.filter(stock => stock.folderId === activeFolderId) }
