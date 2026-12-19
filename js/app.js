@@ -348,7 +348,7 @@ function renderTradeList() {
     $('tradeOrderAsc')?.setAttribute('aria-pressed', String(order === 'asc'));
     $('tradeOrderDesc')?.setAttribute('aria-pressed', String(order === 'desc'));
     const methodFilter = $('tradeMethodFilter')?.value || '';
-    const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = orderedTrades().sort((a,b)=>Number(!!flags.get(b)?.pinned)-Number(!!flags.get(a)?.pinned)).filter(t => !methodFilter || (t.method || '邮寄') === methodFilter).filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).map(t => `<div class="item ${statusFieldClass(t.status)}" ${flags.has(t)?'style="border:2px solid #dc243d;border-left-width:6px;padding:10px;border-radius:12px"':''}><div class="main">${exchangeWarning(flags.get(t))}<strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong><div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div><button class="btn alt" type="button" style="flex:none;white-space:nowrap" data-trade-id="${esc(t.id)}" onclick="openTrade(this.dataset.tradeId, true)" aria-label="打包 ${esc(t.person)}">打包</button><button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || `<div class="empty">${methodFilter || tq ? '没有符合筛选条件的交换记录' : '还没有交换记录 💌'}</div>`;
+    const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = orderedTrades().sort((a,b)=>Number(!!flags.get(b)?.pinned)-Number(!!flags.get(a)?.pinned)).filter(t => !methodFilter || (t.method || '邮寄') === methodFilter).filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).map(t => `<div class="item ${statusFieldClass(t.status)}" ${flags.has(t)?'style="border:2px solid #dc243d;border-left-width:6px;padding:10px;border-radius:12px"':''}><div class="main">${exchangeWarning(flags.get(t))}<strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong>${t.pickingListDownloaded ? '<span class="chip">✓ 拣货单已下载</span>' : ''}<div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div><button class="btn alt" type="button" style="flex:none;white-space:nowrap" data-trade-id="${esc(t.id)}" onclick="openTrade(this.dataset.tradeId, true)" aria-label="打包 ${esc(t.person)}">打包</button><button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || `<div class="empty">${methodFilter || tq ? '没有符合筛选条件的交换记录' : '还没有交换记录 💌'}</div>`;
 }
 
 
@@ -703,7 +703,7 @@ function renderPickingPage() {
         date: date?.value, method: method?.value, status: status?.value
     });
     select.replaceChildren(new Option(trades.length ? '请选择交换记录' : '没有符合的交换记录', ''), ...trades.map(trade =>
-        new Option([trade.person, formatDate(trade.date), trade.status].filter(Boolean).join(' · '), trade.id)
+        new Option([trade.person, formatDate(trade.date), trade.status, trade.pickingListDownloaded && '✓ 拣货单已下载'].filter(Boolean).join(' · '), trade.id)
     ));
     select.value = trades.some(trade => trade.id === current) ? current : trades[0]?.id || '';
     select.onchange = showPickingTrade;
@@ -717,6 +717,18 @@ function renderPickingPage() {
         renderPickingPage();
     };
     showPickingTrade();
+}
+
+function markPickingDownload(id, folderId, marked = true) {
+    const trade = db.trades.find(record => record.id === id && record.folderId === folderId);
+    if (!trade || Boolean(trade.pickingListDownloaded) === marked) return;
+    const previous = trade.pickingListDownloaded;
+    if (marked) trade.pickingListDownloaded = true;
+    else delete trade.pickingListDownloaded;
+    if (!persist()) {
+        if (previous === undefined) delete trade.pickingListDownloaded;
+        else trade.pickingListDownloaded = previous;
+    }
 }
 
 function showPickingTrade() {
@@ -765,6 +777,17 @@ function showPickingTrade() {
         return row;
     }));
     updateProgress();
+    const mark = $('pickingDownloadMark');
+    const downloadNote = $('pickingDownloadNote');
+    if (downloadNote) {
+        downloadNote.hidden = !trade?.pickingListDownloaded;
+        downloadNote.textContent = trade?.pickingListDownloaded ? '✓ 拣货单已下载' : '';
+    }
+    if (mark) {
+        mark.disabled = !trade;
+        mark.textContent = trade?.pickingListDownloaded ? '取消已下载标记' : '标记为已下载';
+        mark.onclick = trade ? () => markPickingDownload(trade.id, trade.folderId, !trade.pickingListDownloaded) : null;
+    }
     const download = $('pickingPagePdf');
     if (download) {
         download.disabled = !items.length;
@@ -775,6 +798,7 @@ function showPickingTrade() {
                     const stock = db.stocks.find(item => item.id === id);
                     return { name: stock?.name || '已删除物料', qty, photo: packingStockPhoto(stock) };
                 }));
+                markPickingDownload(trade.id, trade.folderId);
             } catch (error) {
                 console.error(error);
                 alert('无法生成拣货单 PDF，请重试。');
