@@ -173,14 +173,8 @@ const stockList = $('stockList');
 stockList.insertAdjacentHTML('beforebegin', `
     <details class="panel" id="stockTradeLookup">
         <summary>按物料查互换</summary>
-        <label for="stockTradeItem">物料</label>
+        <label for="stockTradeItem">我送出的物料</label>
         <select id="stockTradeItem"></select>
-        <label for="stockTradeDirection">互换方向</label>
-        <select id="stockTradeDirection">
-            <option value="both">送出和收到</option>
-            <option value="give">我送出</option>
-            <option value="receive">我收到</option>
-        </select>
         <div id="stockTradeResults" aria-live="polite"></div>
     </details>
 `);
@@ -208,10 +202,7 @@ function renderStockTradeLookup() {
     }));
 
     const types = new Set();
-    const names = [
-        ...stocks.map(stock => stock.name),
-        ...exchanges.flatMap(({ give, receive }) => [...give, ...receive].map(item => item.name))
-    ];
+    const names = exchanges.flatMap(({ give }) => give.map(item => item.name));
     for (const name of names) {
         const key = stockTradeItemKey(name);
         if (key) types.add(key);
@@ -231,16 +222,13 @@ function renderStockTradeLookup() {
         return;
     }
 
-    const direction = $('stockTradeDirection').value;
-    const hasItem = items => items.some(item => stockTradeItemKey(item.name) === select.value);
-    const matches = exchanges.filter(({ give, receive }) =>
-        (direction !== 'receive' && hasItem(give)) ||
-        (direction !== 'give' && hasItem(receive))
+    const matches = exchanges.filter(({ give }) =>
+        give.some(item => stockTradeItemKey(item.name) === select.value)
     ).sort((a, b) => String(a.trade.date || '').localeCompare(String(b.trade.date || '')));
 
-    const describe = items => items.map(item => {
+    const describe = (items, highlight = false) => items.map(item => {
         const text = `${esc(item.name || '已删除物料')} × ${num(item.qty)}`;
-        return stockTradeItemKey(item.name) === select.value ? `<strong>${text}</strong>` : text;
+        return highlight && stockTradeItemKey(item.name) === select.value ? `<strong>${text}</strong>` : text;
     }).join('、') || '—';
 
     results.innerHTML = `<p class="note">${matches.length} 笔互换</p>` + matches.map(({ trade, give, receive }) => `
@@ -248,7 +236,7 @@ function renderStockTradeLookup() {
             <div class="main">
                 <strong>${esc(trade.person || '未填写对象')}</strong>
                 <div class="muted">${esc(trade.date ? formatDate(trade.date) : '未填写日期')} · ${esc(trade.method || '未填写方式')} · ${esc(trade.status || '未填写状态')}</div>
-                <div>我送出：${describe(give)}</div>
+                <div>我送出：${describe(give, true)}</div>
                 <div>我收到：${describe(receive)}</div>
             </div>
         </div>
