@@ -164,10 +164,97 @@ function renderMailingTrades() {
 
 
 function renderStockList() {
+    renderStockTradeLookup();
     const sq = $('stockSearch').value.trim().toLowerCase(); $('stockList').innerHTML = folderStocks().filter(s => s.name.toLowerCase().includes(sq)).map(s => { const a = sums(s.id); return `<div class="item" data-stock-row="${esc(s.id)}"><div>${s.photo ? `<img class="thumb" src="${s.photo}" alt="">` : '<div class="thumb">🎁</div>'}</div><div class="main"><strong>${esc(s.name)}</strong><div class="muted">库存 ${stockTotal(s.id)} · 已交换 ${a.done} · 待完成 ${a.pending}</div><div class="chip">可交换 ${stockTotal(s.id) - a.done - a.pending}</div></div><button class="icon" onclick="openStock('${s.id}')" aria-label="编辑">✎</button><button class="icon" type="button" data-stock-handle aria-label="调整 ${esc(s.name)} 的顺序" title="拖动排序，或用上下方向键" style="touch-action:none;cursor:grab;min-width:44px;min-height:44px">☰</button></div>` }).join('') || '<div class="empty">还没有物料，点击「新增」开始 🌸</div>';
 }
 
 const stockList = $('stockList');
+
+stockList.insertAdjacentHTML('beforebegin', `
+    <details class="panel" id="stockTradeLookup">
+        <summary>按物料查互换</summary>
+        <label for="stockTradeItem">物料</label>
+        <select id="stockTradeItem"></select>
+        <label for="stockTradeDirection">互换方向</label>
+        <select id="stockTradeDirection">
+            <option value="both">送出和收到</option>
+            <option value="give">我送出</option>
+            <option value="receive">我收到</option>
+        </select>
+        <div id="stockTradeResults" aria-live="polite"></div>
+    </details>
+`);
+
+const stockTradeLookup = $('stockTradeLookup');
+stockTradeLookup.addEventListener('toggle', renderStockTradeLookup);
+stockTradeLookup.addEventListener('change', renderStockTradeLookup);
+
+function stockTradeItemKey(name) {
+    const type = String(name || '').trim().toLowerCase()
+        .replace(/^(?:gd|ty|ds)(?=\s|[^\x00-\x7f])\s*/, '')
+        .trim();
+    return /^(?:行李(?:箱)?[绑綁飘飄]?[带帶]|luggage strap)$/.test(type) ? '行李带' : type;
+}
+
+function renderStockTradeLookup() {
+    if (!stockTradeLookup.open || $('stock').classList.contains('hidden')) return;
+
+    const stocks = folderStocks();
+    const namesById = new Map(stocks.map(stock => [stock.id, stock.name]));
+    const exchanges = folderTrades().map(trade => ({
+        trade,
+        give: giveItems(trade).map(item => ({ ...item, name: namesById.get(item.stockId) })),
+        receive: receiveItems(trade)
+    }));
+
+    const types = new Set();
+    const names = [
+        ...stocks.map(stock => stock.name),
+        ...exchanges.flatMap(({ give, receive }) => [...give, ...receive].map(item => item.name))
+    ];
+    for (const name of names) {
+        const key = stockTradeItemKey(name);
+        if (key) types.add(key);
+    }
+
+    const select = $('stockTradeItem');
+    const selected = select.value;
+    const options = '<option value="">请选择物料</option>' +
+        [...types].sort((a, b) => a.localeCompare(b, 'zh-Hans'))
+            .map(type => `<option value="${esc(type)}">${esc(type)}</option>`).join('');
+    if (select.innerHTML !== options) select.innerHTML = options;
+    select.value = types.has(selected) ? selected : '';
+
+    const results = $('stockTradeResults');
+    if (!select.value) {
+        results.innerHTML = '';
+        return;
+    }
+
+    const direction = $('stockTradeDirection').value;
+    const hasItem = items => items.some(item => stockTradeItemKey(item.name) === select.value);
+    const matches = exchanges.filter(({ give, receive }) =>
+        (direction !== 'receive' && hasItem(give)) ||
+        (direction !== 'give' && hasItem(receive))
+    ).sort((a, b) => String(a.trade.date || '').localeCompare(String(b.trade.date || '')));
+
+    const describe = items => items.map(item => {
+        const text = `${esc(item.name || '已删除物料')} × ${num(item.qty)}`;
+        return stockTradeItemKey(item.name) === select.value ? `<strong>${text}</strong>` : text;
+    }).join('、') || '—';
+
+    results.innerHTML = `<p class="note">${matches.length} 笔互换</p>` + matches.map(({ trade, give, receive }) => `
+        <div class="item ${statusFieldClass(trade.status)}">
+            <div class="main">
+                <strong>${esc(trade.person || '未填写对象')}</strong>
+                <div class="muted">${esc(trade.date ? formatDate(trade.date) : '未填写日期')} · ${esc(trade.method || '未填写方式')} · ${esc(trade.status || '未填写状态')}</div>
+                <div>我送出：${describe(give)}</div>
+                <div>我收到：${describe(receive)}</div>
+            </div>
+        </div>
+    `).join('');
+}
+
 let stockDrag;
 
 function saveVisibleStockOrder() {
