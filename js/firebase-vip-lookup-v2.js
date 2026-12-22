@@ -1311,6 +1311,34 @@ if (!dataApiReady) {
       }finally{loading=false;if(session?.vip)startAutoReceived(session);}
     }
 
+    try {
+      const {mountPackingOwner,applyPackingResult}=await import('./packing-staff.js');
+      mountPackingOwner({
+        dbSdk,firestore,
+        owner:()=>{assertSession(session);if(auth.currentUser.isAnonymous||!session.vip)throw Error('请先连接 STUDIO 管理员账号。');},
+        getData:()=>window.getAppDb(),
+        importResult:(id,job)=>enqueue(async()=>{
+          const s=session;
+          assertSession(s);
+          if(!s.vip||auth.currentUser.isAnonymous)throw Error('请先连接 STUDIO 管理员账号。');
+          if(receivedFormOpen())throw Error('请先保存或关闭正在编辑的记录。');
+          const raw=encode(window.getAppDb());
+          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('请先同步本机资料。');
+          const data=JSON.parse(raw);
+          if(!applyPackingResult(data,id,job))return;
+          const next=encode(data);
+          if(encode(window.getAppDb())!==raw)throw Error('本机资料已变更，请重试。');
+          await writeSnapshot(s,next,null,false);
+          assertSession(s);
+          if(encode(window.getAppDb())!==raw)throw Error('打包记录已写入云端，请重新连接并合并本机修改。');
+          localStorage.setItem(cacheKey,next);
+          window.setAppDb(data);
+          await rememberSnapshot(s.uid,next,await hash(next));
+          window.render();
+          await publishCatalogue(s,next);
+        })
+      });
+    }catch(error){console.warn('Packing collaborators unavailable:',error);}
     window.firebaseStore = { save: async data => { try { await saveData(data); } catch (error) { console.error('V2 同步错误:', error); status.textContent = 'V2 同步失败：' + (error.code === 'snapshot-conflict' ? error.message : (error.code || error.message || '未知错误') + '；本机资料已保留。'); } } };
     window.connectGoogle = async function () {
       connectButton.disabled = true;
