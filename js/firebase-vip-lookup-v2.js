@@ -48,12 +48,16 @@ if (!dataApiReady) {
     }
     const cachedMarkers = new Map();
     let cacheIsFull = false;
+    function isLocalQuota(error){
+      return error?.name==='QuotaExceededError'||error?.name==='NS_ERROR_DOM_QUOTA_REACHED'||
+        (!error?.code && /quota has been exceeded/i.test(error?.message||''));
+    }
     function saveCloudCache(raw){
       try {
         localStorage.setItem(cacheKey,raw);
         cacheIsFull=false;
       } catch(error) {
-        if(error.name!=='QuotaExceededError' && error.name!=='NS_ERROR_DOM_QUOTA_REACHED')throw error;
+        if(!isLocalQuota(error))throw error;
         cacheIsFull=true;
       }
     }
@@ -1232,24 +1236,27 @@ if (!dataApiReady) {
     document.getElementById('vipRefresh').onclick=()=>{if(session?.vip)startAutoReceived(session);refreshRequests().catch(e=>uiStatus(e.message));};
     async function readRemote(uid){
       const r=refs(uid);
-      return dbSdk.runTransaction(firestore,async tx=>{
-        const meta=await tx.get(r.meta);
-        if(meta.exists()){
-          const m=meta.data();
-          if(!Number.isInteger(m.count)||m.count<1||m.count>100||typeof m.revision!=='string')throw Error('无效的云端分块索引');
-          const docs=await Promise.all(Array.from({length:m.count},(_,i)=>tx.get(r.chunk(i))));
-          if(docs.some(d=>!d.exists()||d.data().revision!==m.revision||typeof d.data().text!=='string'))throw Error('云端分块不完整');
-          const raw=docs.map(d=>d.data().text).join('');
-          if(await hash(raw)!==m.hash)throw Error('云端数据校验失败');
-          const data=JSON.parse(raw);
-          if(!Array.isArray(data.stocks)||!Array.isArray(data.trades))throw Error('云端数据格式不正确');
-          return {data,revision:m.revision,vip:m.vipSyncEnabled===true};
+      for(let attempt=0;attempt<2;attempt++){
+        const meta=await dbSdk.getDocFromServer(r.meta);
+        if(!meta.exists()){
+          const legacy=(await dbSdk.getDocFromServer(r.legacy)).data();
+          if((await dbSdk.getDocFromServer(r.meta)).exists())continue;
+          if(legacy&&(!Array.isArray(legacy.stocks)||!Array.isArray(legacy.trades)))throw Error('旧版云端数据格式不正确');
+          return {data:legacy||null,revision:null};
         }
-        const legacy=await tx.get(r.legacy);
-        const data=legacy.exists()?legacy.data():null;
-        if(data&&(!Array.isArray(data.stocks)||!Array.isArray(data.trades)))throw Error('旧版云端数据格式不正确');
-        return {data,revision:null};
-      });
+        const m=meta.data();
+        if(!Number.isInteger(m.count)||m.count<1||m.count>100||typeof m.revision!=='string')throw Error('无效的云端分块索引');
+        const docs=await Promise.all(Array.from({length:m.count},(_,i)=>dbSdk.getDocFromServer(r.chunk(i))));
+        const latest=(await dbSdk.getDocFromServer(r.meta)).data();
+        if(latest?.revision!==m.revision)continue;
+        if(docs.some(d=>!d.exists()||d.data().revision!==m.revision||typeof d.data().text!=='string'))throw Error('云端分块不完整');
+        const raw=docs.map(d=>d.data().text).join('');
+        if(await hash(raw)!==m.hash)throw Error('云端数据校验失败');
+        const data=JSON.parse(raw);
+        if(!Array.isArray(data.stocks)||!Array.isArray(data.trades))throw Error('云端数据格式不正确');
+        return {data,revision:m.revision,vip:m.vipSyncEnabled===true};
+      }
+      throw Error('其他设备正在同步，请稍后再试。');
     }
     async function writeSnapshot(s,raw,approval=null,remember=true){
       const parts=split(raw);
@@ -1310,9 +1317,12 @@ if (!dataApiReady) {
       stopPackingResults();
       session=null;
       document.querySelector('#guestNoticeDialog')?.close();
+      let phase='等待保存';
       try{
         await queue.catch(()=>{});
+        phase='读取云端记录';
         const remote=await readRemote(user.uid);
+        phase='核对同步版本';
         const local=window.getAppDb();
         const localRaw=encode(local);
         const remoteRaw=remote.data?encode(remote.data):null;
@@ -1331,7 +1341,11 @@ if (!dataApiReady) {
         const nextRaw=encode(next);
         if(encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
         const s={uid:user.uid,revision:remote.revision,vip:remote.vip===true};
-        if(!remote.revision||nextRaw!==remoteRaw)await writeSnapshot(s,nextRaw,null,false);
+        if(!remote.revision||nextRaw!==remoteRaw){
+          phase='写入云端记录';
+          await writeSnapshot(s,nextRaw,null,false);
+        }
+        phase='载入本机页面';
         if(encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
         if(next!==local){
           saveCloudCache(nextRaw);
@@ -1342,6 +1356,11 @@ if (!dataApiReady) {
         scheduleExchangeOverview(s,nextRaw);
         window.render();
         if(s.vip){try{await publishCatalogue(s,nextRaw);await refreshRequests();}catch(e){uiStatus('VIP 同步失败：'+e.message);}}
+      }catch(error){
+        const code=error?.code;
+        const detail=code==='resource-exhausted'||code==='firestore/resource-exhausted' ? 'Firebase 用量配额已达上限' :
+          isLocalQuota(error) ? '浏览器储存空间不足' : (error?.message||code||'未知错误');
+        throw Error(phase+'失败：'+detail,{cause:error});
       }finally{
         loading=false;
         void refreshPackingStaff();

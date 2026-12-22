@@ -118,7 +118,7 @@ async function mountStudioLogin() {
             if (access.owner) {
                 loadedOwnerUid = user.uid;
                 document.body.dataset.studioOwnerUid = user.uid;
-                const version = Date.now();
+                const version = 'cloud-read-2-' + Date.now();
                 for (const name of ['data', 'app', 'backup']) {
                     if (request !== generation) return;
                     await loadOwnerScript(name, version);
