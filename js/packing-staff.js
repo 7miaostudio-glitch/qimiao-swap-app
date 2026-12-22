@@ -171,11 +171,11 @@ export function mountPackingOwner({ dbSdk, firestore, owner, getData, importResu
     if (!section) return;
     const panel = node('details', '', section);
     panel.className = 'panel';
-    node('summary', '打包协作者', panel);
+    node('summary', 'ADMIN PACK', panel);
     const feedback = node('p', '', panel);
     feedback.setAttribute('role', 'status');
     const staff = node('select', '', panel);
-    staff.setAttribute('aria-label', '选择打包协作者');
+    staff.setAttribute('aria-label', '选择 ADMIN PACK');
     const actions = node('div', '', panel);
     actions.className = 'row';
     actions.style.flexWrap = 'wrap';
