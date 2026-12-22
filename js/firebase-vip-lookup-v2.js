@@ -27,7 +27,7 @@ if (!dataApiReady) {
     const app = appSdk.initializeApp(firebaseConfig);
     const auth = authSdk.getAuth(app);
     const firestore = dbSdk.getFirestore(app);
-    const googleProvider = new authSdk.GoogleAuthProvider();
+    const ownerUid = document.body.dataset.studioOwnerUid;
     // Version 2: atomic, size-bounded snapshot chunks; leave legacy main intact.
     const cacheKey = 'qimiao_swap_v1';
     const markerKey = uid => cacheKey + ':synced:' + uid;
@@ -1344,44 +1344,24 @@ if (!dataApiReady) {
       connectButton.disabled = true;
       status.textContent = '正在连接 Google 账号…';
       try {
-        let user;
-        if(auth.currentUser && !auth.currentUser.isAnonymous){
-          user=auth.currentUser;
-        } else if (auth.currentUser?.isAnonymous) {
-          try {
-            const linked = await authSdk.linkWithPopup(auth.currentUser, googleProvider);
-            user = linked.user;
-          } catch (error) {
-            // If this Google account is already linked on another device, sign into it there.
-            if (!['auth/credential-already-in-use', 'auth/email-already-in-use', 'auth/provider-already-linked'].includes(error?.code)) throw error;
-            user = (await authSdk.signInWithPopup(auth, googleProvider)).user;
-          }
-        } else {
-          user = (await authSdk.signInWithPopup(auth, googleProvider)).user;
-        }
+        const user = auth.currentUser;
+        if (!ownerUid || user?.uid !== ownerUid) throw Error('请重新登录 STUDIO 管理员账号。');
         await loadUserData(user);
         status.textContent = '已同步到 Firebase（V2 分块）；Google 账号已连接。';
       } catch (error) {
         console.error('Google account connection failed:', error);
-        status.textContent = error?.code === 'auth/popup-blocked'
-          ? '浏览器拦截了 Google 登录弹窗；请允许此网站的弹窗后重试。'
-          : `同步未完成（${error?.message || error?.code || '未知错误'}）。`;
+        status.textContent = `同步未完成（${error?.message || error?.code || '未知错误'}）。`;
       } finally {
         connectButton.disabled = false;
       }
     };
     connectButton.disabled = false;
 
-    // Restore a saved session, but do not create anonymous accounts.
     await auth.authStateReady();
     const user = auth.currentUser;
-    if (user) {
+    if (ownerUid && user?.uid === ownerUid) {
       await loadUserData(user);
-      status.textContent = user.isAnonymous
-        ? '已连接 Firebase。登录 Google 账号即可在其他设备使用同一数据。'
-        : '已同步到 Firebase（V2 分块）；Google 账号已连接。';
-    } else {
-      status.textContent = '尚未登录 Google 账号；数据暂存在本机。登录后会同步到 Firebase。';
+      status.textContent = '已同步到 Firebase（V2 分块）；Google 账号已连接。';
     }
   } catch (error) {
     console.error('Firebase initialization failed:', error);

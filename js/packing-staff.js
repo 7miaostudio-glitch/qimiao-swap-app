@@ -123,8 +123,8 @@ export function mountPackingOwner({ dbSdk, firestore, owner, getData, importResu
         }
         feedback.textContent = snapshot.empty ? '目前没有分配的打包单。' : '';
     }));
-    const link = node('a', '协作者登录入口', panel);
-    link.href = './packing-staff.html';
+    const link = node('a', '奇喵 STUDIO 登录入口', panel);
+    link.href = './';
     link.target = '_blank';
     link.rel = 'noopener';
 }
@@ -164,84 +164,55 @@ async function packingPhoto(files) {
     throw Error('照片压缩失败，请换一张照片。');
 }
 
-export async function mountPackingWorker(firebaseConfig) {
-    const [appSdk, authSdk, dbSdk] = await Promise.all([
-        import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
-        import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),
-        import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js')
-    ]);
-    const app = appSdk.initializeApp(firebaseConfig, 'packing-staff');
-    const auth = authSdk.getAuth(app);
-    const db = dbSdk.getFirestore(app);
+export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
     const status = document.getElementById('staffStatus');
     const list = document.getElementById('staffJobs');
-    const signIn = document.getElementById('staffSignIn');
-    const logOut = document.getElementById('staffSignOut');
-    signIn.onclick = async () => {
-        try { await authSdk.signInWithPopup(auth, new authSdk.GoogleAuthProvider()); }
-        catch (error) { status.textContent = '登录失败。' + (error.code || error.message); }
-    };
-    logOut.onclick = () => authSdk.signOut(auth);
-    let stop = () => {};
-    authSdk.onAuthStateChanged(auth, async user => {
-        stop();
+    status.textContent = access.name;
+    return dbSdk.onSnapshot(dbSdk.collection(role, 'jobs'), snapshot => {
         list.replaceChildren();
-        logOut.hidden = !user;
-        signIn.hidden = Boolean(user);
-        if (!user) { status.textContent = '请用已获授权的 Google 账号登录。'; return; }
-        try {
-            const role = dbSdk.doc(db, collectionName, String(user.email || '').toLowerCase());
-            const access = (await dbSdk.getDocFromServer(role)).data();
-            if (auth.currentUser?.uid !== user.uid) return;
-            if (access?.active !== true) throw Error('此账号未开通打包权限。');
-            status.textContent = access.name;
-            stop = dbSdk.onSnapshot(dbSdk.collection(role, 'jobs'), snapshot => {
-                list.replaceChildren();
-                if (snapshot.empty) node('p', '暂无分配给你的打包单。', list);
-                for (const doc of snapshot.docs) {
-                    const job = doc.data();
-                    const card = node('article', '', list);
-                    card.className = 'panel';
-                    node('h2', job.name, card);
-                    const items = node('ul', '', card);
-                    const ticks = job.lines.map(item => {
-                        const label = node('label', '', node('li', '', items));
-                        label.className = 'checkrow';
-                        const tick = node('input', '', label);
-                        tick.type = 'checkbox';
-                        label.append(item.name + ' × ' + item.qty);
-                        return tick;
+        if (snapshot.empty) node('p', '暂无分配给你的打包单。', list);
+        for (const doc of snapshot.docs) {
+            const job = doc.data();
+            const card = node('article', '', list);
+            card.className = 'panel';
+            node('h2', job.name, card);
+            const items = node('ul', '', card);
+            const ticks = job.lines.map(item => {
+                const label = node('label', '', node('li', '', items));
+                label.className = 'checkrow';
+                const tick = node('input', '', label);
+                tick.type = 'checkbox';
+                label.append(item.name + ' × ' + item.qty);
+                return tick;
+            });
+            if (job.status === 'packed') {
+                node('p', '已打包 · ' + job.packedByName, card);
+                ticks.forEach(tick => { tick.checked = tick.disabled = true; });
+                continue;
+            }
+            const label = node('label', '选取 1–3 张打包照片', card);
+            const photos = node('input', '', label);
+            photos.type = 'file';
+            photos.accept = 'image/*';
+            photos.multiple = true;
+            const message = node('p', '', card);
+            message.setAttribute('role', 'status');
+            button('上传照片并完成打包', card, async event => {
+                const submit = event.currentTarget;
+                if (ticks.some(tick => !tick.checked)) { message.textContent = '请先勾选全部物料。'; return; }
+                submit.disabled = true;
+                try {
+                    const files = [...photos.files];
+                    const photo = await packingPhoto(files);
+                    if (auth.currentUser?.uid !== user.uid) throw Error('登录账号已变更。');
+                    await dbSdk.updateDoc(doc.ref, {
+                        status: 'packed', photo, photoCount: files.length,
+                        packedByName: access.name, packedByUid: user.uid, packedAt: dbSdk.serverTimestamp()
                     });
-                    if (job.status === 'packed') {
-                        node('p', '已打包 · ' + job.packedByName, card);
-                        ticks.forEach(tick => { tick.checked = tick.disabled = true; });
-                        continue;
-                    }
-                    const label = node('label', '选取 1–3 张打包照片', card);
-                    const photos = node('input', '', label);
-                    photos.type = 'file';
-                    photos.accept = 'image/*';
-                    photos.multiple = true;
-                    const message = node('p', '', card);
-                    message.setAttribute('role', 'status');
-                    button('上传照片并完成打包', card, async event => {
-                        const submit = event.currentTarget;
-                        if (ticks.some(tick => !tick.checked)) { message.textContent = '请先勾选全部物料。'; return; }
-                        submit.disabled = true;
-                        try {
-                            const files = [...photos.files];
-                            const photo = await packingPhoto(files);
-                            if (auth.currentUser?.uid !== user.uid) throw Error('登录账号已变更。');
-                            await dbSdk.updateDoc(doc.ref, {
-                                status: 'packed', photo, photoCount: files.length,
-                                packedByName: access.name, packedByUid: user.uid, packedAt: dbSdk.serverTimestamp()
-                            });
-                            message.textContent = '已提交打包照片。';
-                        } catch (error) { message.textContent = error.message; }
-                        finally { submit.disabled = false; }
-                    });
-                }
-            }, () => { list.replaceChildren(); status.textContent = '无法读取分配的订单，请确认打包权限。'; });
-        } catch (error) { status.textContent = error.code === 'permission-denied' ? '此账号未开通打包权限。' : error.message; }
-    });
+                    message.textContent = '已提交打包照片。';
+                } catch (error) { message.textContent = error.message; }
+                finally { submit.disabled = false; }
+            });
+        }
+    }, () => { list.replaceChildren(); status.textContent = '无法读取分配的订单，请确认打包权限。'; });
 }

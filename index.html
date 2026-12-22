@@ -93,6 +93,12 @@
         dialog {background:var(--cream);color:var(--ink)}
     </style>
     <style>
+        [hidden], body:not(.studio-owner) .studio-owner-only { display:none !important }
+        #studioLogin, #studioStaff { padding-top:24px }
+        #staffJobs ul { list-style:none; padding:0 }
+        #staffJobs label { min-height:36px }
+        #staffJobs input[type=file] { display:block }
+        #staffJobs input[type=checkbox] { width:auto }
         #packing .packing-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
         #packing .packing-filters :is(input,select) { width:100%; min-height:44px }
         #packing .packing-record-select, #packing .packing-filter-controls { grid-column:1/-1 }
@@ -120,13 +126,14 @@
             glow.style.setProperty('--peak', (1.08 + Math.random() * .16).toFixed(2));
         }
     </script>
-    <header>
+    <header class="studio-owner-only">
         <button id="themeToggle" class="btn alt themeToggle" style="position:fixed;top:16px;right:20px;z-index:10" type="button" onclick="toggleTheme()" aria-label="切换到原始模式" title="切换到原始模式">☀️</button>
         <div class="eyebrow">QIMIAO STUDIO</div>
         <h1>QIMIAO STUDIO 物料交换</h1>
         <p>每一次交换，都是一份小小的快乐 ✨</p>
         <p id="syncStatus" role="status">正在连接 Firebase V2…</p>
-        <button id="connectGoogle" class="btn alt" type="button" onclick="connectGoogle()" disabled>登录/绑定 Google 账号，跨设备同步</button>
+        <button id="connectGoogle" class="btn alt" type="button" onclick="connectGoogle()" disabled>重新同步</button>
+        <button id="studioOwnerOut" class="btn alt" type="button">退出登录</button>
         <div class="folderBar">
             <label for="folderSelect">📁 当前演唱会</label>
             <select id="folderSelect" onchange="changeFolder(this.value)"></select>
@@ -135,7 +142,24 @@
             <button class="btn" type="button" onclick="addFolder()">＋ 新建文件夹</button>
         </div>
     </header>
-    <main class="wrap">
+    <main id="studioLogin" class="wrap">
+        <div class="panel">
+            <h1>QIMIAO STUDIO</h1>
+            <p id="studioLoginStatus" role="status">正在连接 Google 登录…</p>
+            <button id="studioSignIn" class="btn" type="button" disabled>使用 Google 登录</button>
+            <button id="studioSignOut" class="btn alt" type="button" hidden>退出登录</button>
+        </div>
+    </main>
+    <main id="studioStaff" class="wrap" hidden>
+        <div class="panel">
+            <div class="eyebrow">QIMIAO STUDIO</div>
+            <h1>打包协作者</h1>
+            <p id="staffStatus" role="status"></p>
+            <button id="studioStaffOut" class="btn alt" type="button">退出登录</button>
+        </div>
+        <div id="staffJobs"></div>
+    </main>
+    <main class="wrap studio-owner-only">
         <section id="home">
             <div class="panel quickStart">
                 <h2>快速开始</h2>
@@ -356,20 +380,14 @@
             </div>
         </section>
     </main>
-    <nav class="tabs">
+    <nav class="tabs studio-owner-only">
         <div class="tabs-inner"><button class="tab active" data-tab="home"
                 onclick="go('home')"><span>🏠</span>首页</button><button class="tab" data-tab="stock"
                 onclick="go('stock')"><span>🎀</span>物料</button><button class="tab" data-tab="trades"
                 onclick="go('trades')"><span>💌</span>交换</button><button class="tab" data-tab="packing" onclick="go('packing')"><span>📦</span>打包</button><button class="tab" data-tab="orders" onclick="go('orders')"><span>📥</span>订单</button><button class="tab" data-tab="query" onclick="go('query')"><span>🔎</span>查询</button><button class="tab" data-tab="mailing" onclick="go('mailing')"><span>📮</span>邮寄</button><button class="tab" data-tab="report"
                 onclick="go('report')"><span>📊</span>统计</button><button class="tab" data-tab="vipCode" onclick="go('vipCode')"><span>👥</span>互换名字</button></div>
     </nav>
-    <script>
-        const jsCacheTicks = `${Date.now()}0000`;
-        document.write(`<script src="./js/data.js?v=${jsCacheTicks}"><\/script>`);
-        document.write(`<script src="./js/app.js?v=${jsCacheTicks}"><\/script>`);
-        document.write(`<script src="./js/backup.js?v=${jsCacheTicks}"><\/script>`);
-        document.write(`<script type="module" src="./js/firebase-vip-lookup-v2.js?v=${jsCacheTicks}"><\/script>`);
-    </script>
+    <script type="module" src="./js/studio-login.js?v=shared-login-1"></script>
 </body>
 
 </html>
