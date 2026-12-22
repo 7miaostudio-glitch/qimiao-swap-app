@@ -46,9 +46,25 @@ if (!dataApiReady) {
       }
       return result;
     }
-    async function rememberSnapshot(uid,raw,digest){
-      localStorage.setItem(markerKey(uid),digest);
+    const cachedMarkers = new Map();
+    let cacheIsFull = false;
+    function saveCloudCache(raw){
       try {
+        localStorage.setItem(cacheKey,raw);
+        cacheIsFull=false;
+      } catch(error) {
+        if(error.name!=='QuotaExceededError' && error.name!=='NS_ERROR_DOM_QUOTA_REACHED')throw error;
+        cacheIsFull=true;
+      }
+    }
+    function syncedMarker(uid){
+      return cachedMarkers.get(uid) ?? localStorage.getItem(markerKey(uid));
+    }
+    async function rememberSnapshot(uid,raw,digest){
+      cachedMarkers.set(uid,digest);
+      if(cacheIsFull)return;
+      try {
+        localStorage.setItem(markerKey(uid),digest);
         const records=await snapshotRecords(JSON.parse(raw));
         localStorage.setItem(baselineKey(uid),JSON.stringify({digest,records}));
       } catch (error) {
@@ -294,7 +310,7 @@ if (!dataApiReady) {
           const items=submission&&parseReceivedSubmission(submission);
           if(!items||submission.kind!=='existing'||String(submission.tradeId)!==tradeId||receivedSignature(items)!==receivedSignature(shownItems))throw Error('网站提交已变化，请刷新名单重新核对');
           const raw=encode(window.getAppDb());
-          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料，请重新连接后重试');
+          if(await hash(raw)!==syncedMarker(s.uid))throw Error('本机有未同步资料，请重新连接后重试');
           const data=JSON.parse(raw);
           const trade=bigBangTrades(data).find(t=>String(t.id)===tradeId);
           if(!trade||['已取消','已完成'].includes(trade.status)||receivedSignature(tradeReceived(trade))!==prior)throw Error('原互换记录已变化，请刷新后重新核对');
@@ -307,7 +323,7 @@ if (!dataApiReady) {
           const nextRaw=encode(data);
           await writeSnapshot(s,nextRaw);
           window.setAppDb(data);
-          try{localStorage.setItem(cacheKey,encode(window.getAppDb()));}catch{uiStatus('云端已保存，但本机缓存空间不足。请重新连接。');}
+          try{saveCloudCache(encode(window.getAppDb()));}catch{uiStatus('云端已保存，但本机缓存空间不足。请重新连接。');}
           window.render();
           try{await publishCatalogue(s,nextRaw);}catch(e){lookupStatus('已保存收到物料；VIP 网页回传失败：'+e.message);}
         });
@@ -411,7 +427,7 @@ if (!dataApiReady) {
           const root=document.querySelector('main'),nav=document.querySelector('nav');
           if(root.inert||nav.inert||receivedFormOpen())return {retry:true};
           const raw=encode(window.getAppDb());
-          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))return {retry:true};
+          if(await hash(raw)!==syncedMarker(s.uid))return {retry:true};
           const linksDoc=await dbSdk.getDocFromServer(linkRef(s.uid));
           const links=linksDoc.data()?.links||[];
           if(!Array.isArray(links))throw Error('VIP 关联资料格式异常');
@@ -465,7 +481,7 @@ if (!dataApiReady) {
             await writeSnapshot(s,nextRaw);
             if(session!==s||auth.currentUser?.uid!==s.uid)throw Error('账号已变更，请重新连接');
             window.setAppDb(data);
-            try{localStorage.setItem(cacheKey,encode(window.getAppDb()));}catch{status.textContent='云端已保存，本机缓存空间不足。请重新连接。';}
+            try{saveCloudCache(encode(window.getAppDb()));}catch{status.textContent='云端已保存，本机缓存空间不足。请重新连接。';}
             window.render();
             try{await publishCatalogue(s,nextRaw);}catch(e){lookupStatus('收到物料已保存；VIP 网页回传失败：'+e.message);}
           }finally{root.inert=false;nav.inert=false;connectButton.disabled=wasDisabled;}
@@ -694,7 +710,7 @@ if (!dataApiReady) {
           assertSession(s);
           if(!s.vip)return false;
           const raw=encode(window.getAppDb());
-          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('请先同步本机资料。');
+          if(await hash(raw)!==syncedMarker(s.uid))throw Error('请先同步本机资料。');
           return syncLookup(s,raw,{tradeId:String(id),followUpOf:String(followUpOf)});
         });
       };
@@ -868,7 +884,7 @@ if (!dataApiReady) {
           const s=session;
           assertSession(s);
           const raw=encode(window.getAppDb());
-          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('请先同步本机资料。');
+          if(await hash(raw)!==syncedMarker(s.uid))throw Error('请先同步本机资料。');
           return syncLookup(s,raw,{tradeId:String(trade.id),followUpOf:String(trade.followUpOf)});
         });
         if(!linked)throw Error('原记录还没有可用的登录链接。请刷新名单后核对。');
@@ -1001,7 +1017,7 @@ if (!dataApiReady) {
         if(!s.vip||recipient.length>120)throw Error('请确认 VIP 同步已启用，名字最多 120 个字');
         const raw=encode(window.getAppDb());
         const digest=await hash(raw);
-        if(digest!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料，请重新连接');
+        if(digest!==syncedMarker(s.uid))throw Error('本机有未同步资料，请重新连接');
         const code=Array.from(crypto.getRandomValues(new Uint8Array(12)),byte=>byte.toString(16).padStart(2,'0')).join('').toUpperCase();
         const random=new Uint16Array(1);
         do{crypto.getRandomValues(random);}while(random[0]>=60000);
@@ -1011,7 +1027,7 @@ if (!dataApiReady) {
         const result=await authSdk.createUserWithEmailAndPassword(helperAuth,code.toLowerCase()+'@qimiao.invalid',code+':'+pin);
         await enqueue(async()=>{
           assertSession(s);
-          if(digest!==localStorage.getItem(markerKey(s.uid)))throw Error('互换资料已变更，请刷新名单');
+          if(digest!==syncedMarker(s.uid))throw Error('互换资料已变更，请刷新名单');
           const invite={recipient,code,pin,kind:'name',createdAt:dbSdk.serverTimestamp()};
           await syncLookup(s,raw,{tradeId,uid:result.user.uid,invite});
         });
@@ -1144,7 +1160,7 @@ if (!dataApiReady) {
         const tradeId=document.getElementById('vipLookupTrade').value,uid=document.getElementById('vipLookupUid').value.trim();
         if(!tradeId||(!revoke&&!validUid(uid)))throw Error('请选择记录并填写已核实的 Firebase UID');
         if(!confirm(revoke?'确定解除选中记录的 VIP 关联？':'确定此账号属于这位互换对象，并允许对方查看选中记录？'))return;
-        await enqueue(async()=>{assertSession(s);const raw=encode(window.getAppDb());if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料');await syncLookup(s,raw,{tradeId,uid:revoke?'':uid});});
+        await enqueue(async()=>{assertSession(s);const raw=encode(window.getAppDb());if(await hash(raw)!==syncedMarker(s.uid))throw Error('本机有未同步资料');await syncLookup(s,raw,{tradeId,uid:revoke?'':uid});});
         lookupStatus(revoke?'已移除这笔互换的旧登录方式':'此账号现在可以查看选中的互换记录');
         await refreshRequests();
       }catch(e){lookupStatus('私人查询设置失败：'+e.message)}
@@ -1178,7 +1194,7 @@ if (!dataApiReady) {
         await enqueue(async()=>{
           assertSession(s);
           const raw=encode(window.getAppDb());
-          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料，请重新连接');
+          if(await hash(raw)!==syncedMarker(s.uid))throw Error('本机有未同步资料，请重新连接');
           const reqRef=dbSdk.doc(requestsRef,id);
           const reqSnap=await dbSdk.getDoc(reqRef);
           if(!reqSnap.exists()||reqSnap.data().status!=='Pending')throw Error('申请已更改');
@@ -1199,7 +1215,7 @@ if (!dataApiReady) {
           if(!window.checkExchangeSave(candidate,null,data.trades))throw Error('未建立重复互换');
           data.trades.push(candidate);
           await writeSnapshot(s,encode(data),{reqRef,data,uid:req.vipUid});
-          window.setAppDb(data);localStorage.setItem(cacheKey,encode(window.getAppDb()));window.render();
+          window.setAppDb(data);saveCloudCache(encode(window.getAppDb()));window.render();
         });
         await refreshRequests();uiStatus('申请已更新');
       }finally{root.inert=false;nav.inert=false;connectButton.disabled=false;}
@@ -1208,7 +1224,7 @@ if (!dataApiReady) {
       const s=session;
       try{assertSession(s);
         await enqueue(async()=>{assertSession(s);const raw=encode(window.getAppDb());
-          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('本机有未同步资料，请重新连接');
+          if(await hash(raw)!==syncedMarker(s.uid))throw Error('本机有未同步资料，请重新连接');
           await publishCatalogue(s,raw,true);
         });uiStatus('VIP 库存已发布');await refreshRequests();startAutoReceived(s);
       }catch(e){uiStatus(e.message);}
@@ -1302,7 +1318,7 @@ if (!dataApiReady) {
         const remoteRaw=remote.data?encode(remote.data):null;
         const localHash=await hash(localRaw);
         const remoteHash=remoteRaw?await hash(remoteRaw):null;
-        const marker=localStorage.getItem(markerKey(user.uid));
+        const marker=syncedMarker(user.uid);
         let next=local;
         if(remote.data&&localRaw!==remoteRaw){
           if(marker===localHash||(!marker&&empty(local)))next=remote.data;
@@ -1318,7 +1334,7 @@ if (!dataApiReady) {
         if(!remote.revision||nextRaw!==remoteRaw)await writeSnapshot(s,nextRaw,null,false);
         if(encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
         if(next!==local){
-          localStorage.setItem(cacheKey,nextRaw);
+          saveCloudCache(nextRaw);
           window.setAppDb(next);
         }
         await rememberSnapshot(user.uid,nextRaw,await hash(nextRaw));
@@ -1352,7 +1368,7 @@ if (!dataApiReady) {
         if(!s.vip||auth.currentUser.isAnonymous)throw Error('请先连接 STUDIO 管理员账号。');
         if(receivedFormOpen())throw Object.assign(Error('请先保存或关闭正在编辑的记录。'),{code:'packing-busy'});
         const raw=encode(window.getAppDb());
-        if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('请先同步本机资料。');
+        if(await hash(raw)!==syncedMarker(s.uid))throw Error('请先同步本机资料。');
         const data=JSON.parse(raw);
         const previous=data.trades.find(trade=>trade.id===id)?.packingStaffJobId;
         if(!applyPackingResult(data,id,job))return;
@@ -1362,7 +1378,7 @@ if (!dataApiReady) {
         await writeSnapshot(s,next,null,false);
         assertSession(s);
         if(encode(window.getAppDb())!==raw)throw Error('打包记录已写入云端，请重新连接并合并本机修改。');
-        localStorage.setItem(cacheKey,next);
+        saveCloudCache(next);
         window.setAppDb(data);
         await rememberSnapshot(s.uid,next,await hash(next));
         window.render();
@@ -1419,7 +1435,7 @@ if (!dataApiReady) {
         const user = auth.currentUser;
         if (!ownerUid || user?.uid !== ownerUid) throw Error('请重新登录 STUDIO 管理员账号。');
         await loadUserData(user);
-        status.textContent = '已同步到 Firebase（V2 分块）；Google 账号已连接。';
+        status.textContent = cacheIsFull ? '已载入云端资料；此设备的本机缓存空间不足。' : '已同步到 Firebase（V2 分块）；Google 账号已连接。';
       } catch (error) {
         console.error('Google account connection failed:', error);
         status.textContent = `同步未完成（${error?.message || error?.code || '未知错误'}）。`;
@@ -1433,7 +1449,7 @@ if (!dataApiReady) {
     const user = auth.currentUser;
     if (ownerUid && user?.uid === ownerUid) {
       await loadUserData(user);
-      status.textContent = '已同步到 Firebase（V2 分块）；Google 账号已连接。';
+      status.textContent = cacheIsFull ? '已载入云端资料；此设备的本机缓存空间不足。' : '已同步到 Firebase（V2 分块）；Google 账号已连接。';
     }
   } catch (error) {
     console.error('Firebase initialization failed:', error);

@@ -7,6 +7,14 @@ let db = normalizeDb();
 let photoData = '';
 let activeFolderId = localStorage.getItem(FOLDER_KEY) || '';
 
+function saveFolderPreference(id) {
+    try {
+        localStorage.setItem(FOLDER_KEY, id);
+    } catch (error) {
+        if (error.name !== 'QuotaExceededError' && error.name !== 'NS_ERROR_DOM_QUOTA_REACHED') throw error;
+    }
+}
+
 function normalizeDb(value = {}) {
     const folders = Array.isArray(value.folders)
         ? value.folders.filter(folder => folder && folder.id && folder.name)
@@ -32,7 +40,7 @@ window.getAppDb = () => db;
 window.setAppDb = value => {
     db = normalizeDb(value);
     if (!db.folders.some(folder => folder.id === activeFolderId)) activeFolderId = db.folders[0].id;
-    localStorage.setItem(FOLDER_KEY, activeFolderId);
+    saveFolderPreference(activeFolderId);
 };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -53,7 +61,7 @@ function renderFolderSelect() {
 function changeFolder(id) {
     if (!db.folders.some(folder => folder.id === id)) return;
     activeFolderId = id;
-    localStorage.setItem(FOLDER_KEY, id);
+    saveFolderPreference(id);
     render();
 }
 
@@ -65,7 +73,7 @@ function addFolder() {
     const folder = { id: uid(), name: cleanName };
     db.folders.push(folder);
     activeFolderId = folder.id;
-    localStorage.setItem(FOLDER_KEY, activeFolderId);
+    saveFolderPreference(activeFolderId);
     persist();
 }
 
@@ -97,7 +105,7 @@ function deleteCurrentConcert() {
     db.folders = previousFolders.filter(item => item.id !== folder.id);
     activeFolderId = db.folders[0].id;
     if (persist()) {
-        localStorage.setItem(FOLDER_KEY, activeFolderId);
+        saveFolderPreference(activeFolderId);
     } else {
         db.folders = previousFolders;
         activeFolderId = folder.id;
