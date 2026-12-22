@@ -179,14 +179,15 @@
                     <small id="staffPickingFilterResult" role="status"></small>
                     <button id="staffPickingFilterClear" class="btn alt" type="button">清除筛选</button>
                 </div>
+                <div><label for="staffPackingOrder">按名字排序</label><select id="staffPackingOrder"><option value="asc">名字升序 ↑</option><option value="desc">名字降序 ↓</option></select></div>
                 <div class="packing-record-select"><label for="staffPickingTrade">选择交换记录</label>
                     <select id="staffPickingTrade"></select></div>
             </div>
             <div id="staffJobs"></div>
         </section>
         <section id="staffExchanges" hidden>
-            <div class="sectionTitle"><h2>交换记录 💌</h2><div class="tradeActions">
-                <button id="staffTradeOrder" class="btn alt" type="button" aria-pressed="false" aria-label="切换名字升序或降序">⇅</button>
+            <div class="sectionTitle"><h2>交换记录 💌</h2><div>
+                <label for="staffTradeOrder">按名字排序</label><select id="staffTradeOrder"><option value="asc">名字升序 ↑</option><option value="desc">名字降序 ↓</option></select>
             </div></div>
             <div class="row" style="margin:8px 0"><label for="staffTradeMethodFilter" style="white-space:nowrap">交换方式筛选</label><select id="staffTradeMethodFilter"><option value="">全部</option><option value="邮寄">📮 邮寄</option><option value="场地互换">🤝 场地互换</option></select></div>
             <input class="search" id="staffTradeSearch" type="search" placeholder="🔎 搜索互换名字 / 物料">
@@ -443,7 +444,7 @@
                 onclick="go('report')"><span>📊</span>统计</button><button class="tab" data-tab="vipCode" onclick="go('vipCode')"><span>👥</span>互换名字</button></div>
     </nav>
     <script src="./js/studio-display.js?v=1"></script>
-    <script type="module" src="./js/studio-login.js?v=packing-revision-1"></script>
+    <script type="module" src="./js/studio-login.js?v=staff-sort-1"></script>
 </body>
 
 </html>

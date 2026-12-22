@@ -540,6 +540,7 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
     const tradeSearch = element('staffTradeSearch');
     const tradeMethod = element('staffTradeMethodFilter');
     const sort = element('staffTradeOrder');
+    const packingSort = element('staffPackingOrder');
     const packingName = element('staffPickingSearch');
     const packingDate = element('staffPickingFilterDate');
     const packingMethod = element('staffPickingFilterMethod');
@@ -550,7 +551,7 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
     let rows = null;
     let rowsById = new Map();
     let overviewError = '';
-    let descending = false;
+    const compareNames = (a, b, order) => (order === 'desc' ? -1 : 1) * String(a || '').localeCompare(String(b || ''), 'zh', { numeric: true });
     const assigned = new Map();
     const cards = new Map();
     const normalize = value => String(value || '').normalize('NFKC').toLowerCase();
@@ -588,6 +589,7 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
             (!packingDate.value || job.date === packingDate.value) &&
             (!packingMethod.value || job.method === packingMethod.value) &&
             (!packingStatus.value || job.status === packingStatus.value));
+        options.sort(([, a], [, b]) => compareNames(a.name, b.name, packingSort.value));
         packingSelect.replaceChildren(new Option(options.length ? '请选择交换记录' : '没有符合的交换记录', ''), ...options.map(([id, job]) =>
             new Option([job.name, displayExchangeDate(job.date), job.status, job.downloaded && '✓ 拣货单已下载'].filter(Boolean).join(' · '), id)));
         packingSelect.value = options.some(([id]) => id === original) ? original : options[0]?.[0] || '';
@@ -606,7 +608,7 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
         const visible = values.filter(row => (!folder.value || row.folderId === folder.value) &&
             (!tradeMethod.value || row.method === tradeMethod.value) &&
             (!query || normalize([row.name, ...row.give.map(item => item.name), ...row.receive.map(item => item.name)].join(' ')).includes(query)));
-        visible.sort((a, b) => (descending ? -1 : 1) * a.name.localeCompare(b.name, 'zh'));
+        visible.sort((a, b) => compareNames(a.name, b.name, sort.value));
         for (const row of visible) {
             const packedJob = assigned.get(row.id);
             const card = node('article', '', tradeList);
@@ -647,11 +649,8 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
         element('staffTradeDisclosure').open = true;
         renderExchanges();
     };
-    sort.onclick = () => {
-        descending = !descending;
-        sort.setAttribute('aria-pressed', String(descending));
-        renderExchanges();
-    };
+    sort.onchange = renderExchanges;
+    packingSort.onchange = renderPacking;
     folder.onchange = () => { renderExchanges(); renderPacking(); };
     packingName.oninput = packingDate.onchange = packingMethod.onchange = packingStatus.onchange = renderPacking;
     packingSelect.onchange = showPacking;
