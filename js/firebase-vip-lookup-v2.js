@@ -665,17 +665,29 @@ if (!dataApiReady) {
     const quickLinkButton=quickLinkPanel.querySelector('button');
     const quickLinkStatus=quickLinkPanel.querySelector('p');
     window.addEventListener('qimiao:trade-created',event=>{
-      const {id,folderId,person}=event.detail;
+      const {id,folderId,person,followUpOf}=event.detail;
       const isBigBang=bigBangTrades(window.getAppDb()).some(trade=>trade.id===id&&trade.folderId===folderId);
       quickLinkPanel.hidden=!isBigBang;
       if(!isBigBang)return;
       quickLinkStatus.textContent='已保存 '+person+' 的互换记录。';
-      quickLinkButton.onclick=async()=>{
+      const syncFollowUp = async()=>{
+        if(!followUpOf)return false;
+        return enqueue(async()=>{
+          const s=session;
+          assertSession(s);
+          if(!s.vip)return false;
+          const raw=encode(window.getAppDb());
+          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('请先同步本机资料。');
+          return syncLookup(s,raw,{tradeId:String(id),followUpOf:String(followUpOf)});
+        });
+      };
+      const openRoster=async()=>{
         quickLinkButton.disabled=true;
         try{
           await queue;
           assertSession(session);
           if(!session.vip)throw Error('请先启用 VIP 同步');
+          await syncFollowUp();
           await refreshRequests();
           window.go('vipCode');
           invitePanel.open=true;
@@ -688,6 +700,16 @@ if (!dataApiReady) {
         }catch(error){quickLinkStatus.textContent='互换已保存。'+error.message+'，同步后可再打开名单。';}
         finally{quickLinkButton.disabled=false;}
       };
+      quickLinkButton.onclick=openRoster;
+      if(followUpOf){
+        syncFollowUp().then(linked=>{
+          if(linked&&quickLinkButton.onclick===openRoster){
+            quickLinkStatus.textContent='已保存 '+person+' 的追加互换，对方可用原登录资料查看。';
+          }
+        }).catch(error=>{
+          if(quickLinkButton.onclick===openRoster)quickLinkStatus.textContent='追加互换已保存。'+error.message;
+        });
+      }
     });
     function filterGuestRows(){
       const query=guestSearch.value.trim().toLowerCase();
@@ -981,7 +1003,25 @@ if (!dataApiReady) {
         const links=linksSnap.exists()?linksSnap.data().links:[], prior=linksSnap.exists()?linksSnap.data().uids:[];
         if(!Array.isArray(links)||!Array.isArray(prior))throw Error('VIP 关联资料格式异常');
         let next=links.filter(x=>validUid(x.uid)&&typeof x.tradeId==='string');
-        if(change){
+        if(change?.followUpOf){
+          const trades=bigBangTrades(data);
+          const source=trades.find(t=>String(t.id)===change.followUpOf);
+          const added=trades.find(t=>String(t.id)===change.tradeId);
+          const identity=['person','account','phone','wechat','igLink'];
+          if(!source||!added||source===added||source.status!=='已完成'||added.followUpOf!==source.id||
+            !identity.every(key=>String(source[key]||'').trim()===String(added[key]||'').trim())){
+            throw Error('追加互换和原记录的身份资料不一致。');
+          }
+          const owners=new Set(next.filter(link=>link.tradeId===change.followUpOf).map(link=>link.uid));
+          if(owners.size!==1)return false;
+          const [uid]=owners;
+          const previous=new Set(next.filter(link=>link.tradeId===change.tradeId).map(link=>link.uid));
+          if(previous.size){
+            if(previous.size===1&&previous.has(uid))return true;
+            throw Error('这笔追加互换已有其他登录资料，请先核对。');
+          }
+          next.push({tradeId:change.tradeId,uid});
+        }else if(change){
           if(!bigBangTrades(data).some(t=>String(t.id)===change.tradeId))throw Error('未找到交换记录');
           if(change.invite&&(change.tradeId.startsWith('vip-')||next.some(link=>link.tradeId===change.tradeId)))throw Error('这位互换对象已有登录方式，请刷新名单查看');
           next=next.filter(x=>x.tradeId!==change.tradeId);
@@ -1001,6 +1041,7 @@ if (!dataApiReady) {
         }
         if(change)tx.set(linkRef(s.uid),{links:next,uids});
         if(change?.invite)tx.set(dbSdk.doc(inviteRef(s.uid),change.uid),change.invite);
+        return Boolean(change?.followUpOf);
       });
     }
     window.verifyPackingPhotoSync = (tradeId, photo, status) => enqueue(async()=>{
