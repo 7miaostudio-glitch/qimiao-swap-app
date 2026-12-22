@@ -114,7 +114,6 @@
         :is(#pickingPageItems,.staff-picking-items) input { width:20px; height:20px; margin:0 }
         :is(#pickingPageItems,.staff-picking-items) span { overflow-wrap:anywhere }
         :is(#pickingPageItems,.staff-picking-items) b { font-variant-numeric:tabular-nums }
-        #pickingPageCheck { width:100%; min-height:44px }
         @media(max-width:560px) { :is(#packing,#staffPacking) .packing-filters { grid-template-columns:1fr } }
     </style>
 </head>
@@ -244,11 +243,28 @@
                 <button id="pickingPagePdf" type="button" class="btn alt" style="width:100%;min-height:44px;margin-bottom:8px" disabled>下载 A6 PDF</button>
                 <button id="pickingDownloadMark" type="button" class="btn alt" style="width:100%;min-height:44px;margin-bottom:8px" disabled>标记为已下载</button>
                 <p id="pickingStaffSync" class="note" role="status" hidden></p>
-                <details id="pickingCompletedPhoto" hidden>
-                    <summary id="pickingCompletedSummary">查看打包照片</summary>
-                    <img id="pickingCompletedImage" class="staff-packing-preview" alt="已同步的打包照片">
-                </details>
-                <button id="pickingPageCheck" type="button" class="btn" disabled>📷 打包好，上传照片</button>
+                <fieldset id="packingPhotoPanel" class="fieldGroup" hidden>
+                    <legend>打包照片</legend>
+                    <p id="packingPhotoRecipient" class="muted"></p>
+                    <p class="note">打包好后拍照或选图，避免拍到地址和联系方式。每笔最多 3 张，每张最多 300 MB。</p>
+                    <div id="packingPhotoActions" class="staff-packing-actions">
+                        <button class="btn alt" type="button" id="packingPhotoUpload">上传照片</button>
+                        <button class="btn alt" type="button" id="packingPhotoSnap">拍照</button>
+                        <button class="btn alt" type="button" id="packingPhotoReplace" hidden>替换照片</button>
+                    </div>
+                    <input id="packingPhoto" type="file" accept="image/*" multiple hidden>
+                    <input id="packingCameraPhoto" type="file" accept="image/*" capture="environment" hidden>
+                    <p id="packingPhotoSelection" role="status"></p>
+                    <button class="btn alt" type="button" id="packingPhotoSend" hidden>重试同步</button>
+                    <img id="packingPhotoPreview" class="staff-packing-preview" alt="所选交换记录的打包照片" hidden>
+                </fieldset>
+                <fieldset id="tradePackingOrders" class="fieldGroup" hidden>
+                    <legend>一起打包的订单</legend>
+                    <div id="tradePackingList"></div>
+                    <label for="tradePackingSelect">销售订单</label>
+                    <select id="tradePackingSelect"></select>
+                    <button id="tradePackingAdd" class="btn alt" type="button" onclick="addPackingOrder()">＋ 选已有订单</button>
+                </fieldset>
             </div>
         </section>
         <section id="stock" class="hidden">
@@ -308,13 +324,6 @@
                     <label>其他状态</label><select id="tradeStatus" onchange="syncTradeChecked()"><option value="已约定">已约定</option><option value="已确认">已确认</option><option value="已打包">已打包</option><option value="已邮寄">已邮寄</option><option value="已完成">已完成</option><option value="已取消">已取消</option></select>
                     <label>交换日期</label><input id="tradeDate" type="date">
                     <label>备注 / 见面地点</label><textarea id="tradeNote" placeholder="例：演唱会入口 A"></textarea>
-                </fieldset>
-                <fieldset id="tradePackingOrders" class="fieldGroup hidden">
-                    <legend>一起打包的订单</legend>
-                    <div id="tradePackingList"></div>
-                    <label for="tradePackingSelect">销售订单</label>
-                    <select id="tradePackingSelect"></select>
-                    <button id="tradePackingAdd" class="btn alt" type="button" onclick="addPackingOrder()">＋ 选已有订单</button>
                 </fieldset>
                 <div class="row" style="margin-top:14px"><button class="btn" onclick="saveTrade()">保存记录</button><button
                         class="btn alt" onclick="closeTrade()">取消</button></div><button class="btn danger hidden"

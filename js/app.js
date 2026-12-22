@@ -7,7 +7,7 @@ function statusFieldClass(status) { return status === '已完成' ? 'field-compl
 
 function go(id) { document.querySelectorAll('.tab[data-tab]').forEach(button => { const active = button.dataset.tab === id; $(button.dataset.tab).classList.toggle('hidden', !active); button.classList.toggle('active', active) }); window.scrollTo(0, 0); render() }
 
-function render() { renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); renderTradeList(); if ($('packing') && !$('packing').classList.contains('hidden')) renderPickingPage(); $('reportList').innerHTML = folderStocks().map(s => { const a = sums(s.id); return `<div class="panel"><strong>${esc(s.name)}</strong><div class="summary" style="margin-top:9px">库存总数：${stockTotal(s.id)}　｜　已交换：${a.done}<br>待完成：${a.pending}　｜　实际剩余：${stockTotal(s.id) - a.done}<br><b>可交换：${stockTotal(s.id) - a.done - a.pending}</b></div></div>` }).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades(); renderPackingOrders() }
+function render() { renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); renderTradeList(); if ($('packing') && !$('packing').classList.contains('hidden')) renderPickingPage(); $('reportList').innerHTML = folderStocks().map(s => { const a = sums(s.id); return `<div class="panel"><strong>${esc(s.name)}</strong><div class="summary" style="margin-top:9px">库存总数：${stockTotal(s.id)}　｜　已交换：${a.done}<br>待完成：${a.pending}　｜　实际剩余：${stockTotal(s.id) - a.done}<br><b>可交换：${stockTotal(s.id) - a.done - a.pending}</b></div></div>` }).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades() }
 
 
 
@@ -45,16 +45,9 @@ function saveStock() { const id = $('stockId').value, name = $('stockName').valu
 
 function deleteStock() { const id = $('stockId').value; if (db.trades.some(t => giveItems(t).some(item => item.stockId === id)) || db.orders.some(order => order.type === 'sale' ? saleItems(order).some(item => item.stockId === id) : order.stockId === id)) return alert('这款物料已有交换或补货记录，请先删除关联记录'); if (confirm('确定删除这款物料吗？')) { db.stocks = db.stocks.filter(s => s.id !== id); persist(); closeStock() } }
 
-function closeTrade() {
-    $('tradeForm').classList.add('hidden');
-    if ($('packingPhoto')) {
-        $('packingPhoto').value = $('packingCameraPhoto').value = '';
-        pendingPackingPhotos = null;
-        showPackingPhotoPreview();
-    }
-}
+function closeTrade() { $('tradeForm').classList.add('hidden'); }
 
-function openTrade(id = '', showPacking = false) { if (!folderStocks().length) return alert('请先在当前文件夹新增至少一种物料'); go('trades'); const t = db.trades.find(t => t.id === id); $('tradeForm').classList.remove('hidden'); $('tradeForm').dataset.packingMode = showPacking ? 'true' : 'false'; delete $('tradeForm').dataset.followUpOf; for (const field of ['tradePerson', 'tradeAccount', 'tradeIgLink', 'tradePhone', 'tradeWechat']) $(field).readOnly = false; $('tradeFormTitle').textContent = t ? '编辑交换' : '新增交换'; $('tradeId').value = id; resetTradeQuickFill(Boolean(t)); $('tradePerson').value = t?.person || ''; $('tradeAccount').value = t?.account || ''; $('tradeIgLink').value = t?.igLink || ''; $('tradePhone').value = t?.phone || ''; $('tradeWechat').value = t?.wechat || ''; $('tradeMethod').value = t ? (t.method || '邮寄') : '场地互换'; $('tradeStatus').value = t?.status || '已约定'; $('tradeChecked').checked = (t?.status === '已完成'); $('tradeDate').value = t?.date || new Date().toLocaleDateString('en-CA'); $('tradeNote').value = t?.note || ''; renderTradeRows('give', t ? giveItems(t) : [{ stockId: folderStocks()[0].id, qty: 1 }]); renderTradeRows('get', t ? receiveItems(t) : []); $('deleteTrade').classList.toggle('hidden', !t); renderPackingOrders(); if (showPacking || $('packingSop')) { openPackingSop(t); $('packingSop').classList.toggle('hidden', !showPacking) } const target = showPacking ? $('packingSop') : $('tradeForm'); if (showPacking) target.open = true; target.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (showPacking) target.querySelector('summary').focus({ preventScroll: true }) }
+function openTrade(id = '') { if (!folderStocks().length) return alert('请先在当前文件夹新增至少一种物料'); go('trades'); const t = db.trades.find(t => t.id === id); $('tradeForm').classList.remove('hidden'); delete $('tradeForm').dataset.followUpOf; for (const field of ['tradePerson', 'tradeAccount', 'tradeIgLink', 'tradePhone', 'tradeWechat']) $(field).readOnly = false; $('tradeFormTitle').textContent = t ? '编辑交换' : '新增交换'; $('tradeId').value = id; resetTradeQuickFill(Boolean(t)); $('tradePerson').value = t?.person || ''; $('tradeAccount').value = t?.account || ''; $('tradeIgLink').value = t?.igLink || ''; $('tradePhone').value = t?.phone || ''; $('tradeWechat').value = t?.wechat || ''; $('tradeMethod').value = t ? (t.method || '邮寄') : '场地互换'; $('tradeStatus').value = t?.status || '已约定'; $('tradeChecked').checked = (t?.status === '已完成'); $('tradeDate').value = t?.date || new Date().toLocaleDateString('en-CA'); $('tradeNote').value = t?.note || ''; renderTradeRows('give', t ? giveItems(t) : [{ stockId: folderStocks()[0].id, qty: 1 }]); renderTradeRows('get', t ? receiveItems(t) : []); $('deleteTrade').classList.toggle('hidden', !t); $('tradeForm').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 
 function openTradeFollowUp(sourceId) {
     const source = folderTrades().find(trade => trade.id === sourceId && trade.status === '已完成');
@@ -343,7 +336,7 @@ function packingOrderSummary(order) {
 }
 
 function currentPackingTrade() {
-    return folderTrades().find(trade => trade.id === $('tradeId').value);
+    return folderTrades().find(trade => trade.id === $('pickingTrade').value);
 }
 
 function packingOrderChoices(trade) {
@@ -353,13 +346,10 @@ function packingOrderChoices(trade) {
             String(b.date || '').localeCompare(String(a.date || '')));
 }
 
-function renderPackingOrders() {
+function renderPackingOrders(trade) {
     const fieldset = $('tradePackingOrders');
-    if (!fieldset) return;
-    const trade = currentPackingTrade();
-    const visible = Boolean(trade) && $('tradeForm').dataset.packingMode === 'true';
-    fieldset.classList.toggle('hidden', !visible);
-    if (!visible) return;
+    fieldset.hidden = !trade;
+    if (!trade) return;
 
     const list = $('tradePackingList');
     list.replaceChildren();
@@ -557,47 +547,64 @@ function packingExpected(items) {
     return totals;
 }
 
-function showPackingPhotoPreview(file) {
-    const preview = $('packingPhotoPreview');
-    if (preview.src.startsWith('blob:')) URL.revokeObjectURL(preview.src);
-    if (file) preview.src = URL.createObjectURL(file);
-    else preview.removeAttribute('src');
-    preview.hidden = !file;
-}
-
 const packingPhotoMaxBytes = 300_000_000;
-
-let pendingPackingPhotos = null;
+const packingPhotoWork = new Map();
 
 function savedPackingPhotoCount(trade) {
     return trade?.packingPhoto ? ([2, 3].includes(trade.packingPhotoCount) ? trade.packingPhotoCount : 1) : 0;
 }
 
-async function uploadPackingPhoto() {
-    const batch = pendingPackingPhotos;
-    const tradeId = $('tradeId').value;
-    const status = $('packingPhotoSelection');
-    const button = $('packingPhotoSend');
+function renderPackingPhotoPanel(trade) {
+    const panel = $('packingPhotoPanel');
+    const preview = $('packingPhotoPreview');
+    panel.hidden = !trade;
+    const photo = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(trade?.packingPhoto || '') ? trade.packingPhoto : '';
+    if (photo) {
+        if (preview.getAttribute('src') !== photo) preview.src = photo;
+    } else preview.removeAttribute('src');
+    preview.hidden = !photo;
+    if (!trade) return;
+
+    const work = packingPhotoWork.get(trade.id);
+    const count = savedPackingPhotoCount(trade);
+    const cancelled = trade.status === '已取消';
+    const busy = Boolean(work?.busy);
+    const readOnly = Boolean(trade.packingStaffJobId && photo);
+    $('packingPhotoActions').hidden = readOnly;
+    $('packingPhotoRecipient').textContent = [trade.person || '未填写交换名字', trade.status, trade.packedBy].filter(Boolean).join(' · ');
+    $('packingPhotoSelection').textContent = work?.message ||
+        (cancelled ? '该交换已取消。' : count ? '已保存 ' + count + ' / 3 张打包照片。' : '尚未选择照片。');
+    for (const control of ['packingPhotoUpload', 'packingPhotoSnap', 'packingPhotoReplace', 'packingPhotoSend']) {
+        $(control).disabled = cancelled || busy || readOnly || !giveItems(trade).length;
+    }
+    $('packingPhotoReplace').hidden = !count;
+    $('packingPhotoSend').hidden = !work?.retry || busy || readOnly;
+}
+
+async function uploadPackingPhoto(tradeId, work) {
+    if (work.busy || !work.files) return;
     const verify = window.verifyPackingPhotoSync;
-    if (button.disabled || !batch) return;
-    if (!tradeId) { status.textContent = '请先保存交换记录，再选择打包照片。'; return; }
-    if (!verify) { button.hidden = false; status.textContent = '请连接 STUDIO 的 Firebase 同步后重试。'; return; }
-    const pickers = [$('packingPhotoUpload'), $('packingPhotoSnap'), $('packingPhotoReplace')];
-    const current = () => $('tradeId').value === tradeId && pendingPackingPhotos === batch;
-    button.hidden = button.disabled = true;
-    for (const picker of pickers) picker.disabled = true;
-    status.textContent = '正在确认这笔交换的登录资料…';
+    const refresh = () => {
+        const selection = currentPackingTrade();
+        if (selection?.id === tradeId) renderPackingPhotoPanel(selection);
+    };
+    const report = message => {
+        work.message = message;
+        refresh();
+    };
+    work.busy = true;
+    work.retry = false;
     try {
+        if (typeof verify !== 'function') throw Error('请连接 STUDIO 的 Firebase 同步后重试。');
+        report('正在确认这笔交换的登录资料…');
         await verify(tradeId);
-        if (!current()) return;
-        status.textContent = '正在压缩照片…';
+        report('正在压缩照片…');
         const { preparePackingPhotos } = await import('./packing-photo.js?v=1');
-        batch.prepared ??= await preparePackingPhotos(batch);
-        if (!current()) return;
-        const { photo, count } = batch.prepared;
+        work.prepared ??= await preparePackingPhotos(work);
+        const { photo, count } = work.prepared;
         const trade = db.trades.find(record => record.id === tradeId);
-        if (!trade || trade.status === '已取消' || (trade.packingPhoto !== batch.originalPhoto && trade.packingPhoto !== photo)) {
-            throw Error('这笔交换或照片已变更，请重新打开。');
+        if (!trade || trade.status === '已取消' || (trade.packingPhoto !== work.originalPhoto && trade.packingPhoto !== photo)) {
+            throw Error('这笔交换或照片已变更，请重新选择照片。');
         }
         const previous = trade.packingPhoto;
         const previousCount = trade.packingPhotoCount;
@@ -610,17 +617,10 @@ async function uploadPackingPhoto() {
             else trade.packingPhotoCount = previousCount;
             throw Error('照片未保存，请检查本机储存空间。');
         }
-        if (current()) {
-            showPackingPhotoPreview();
-            const preview = $('packingPhotoPreview');
-            preview.src = photo;
-            preview.hidden = false;
-            $('packingPhotoReplace').hidden = false;
-            status.textContent = '正在同步照片到 QIMIAO BIGBANG…';
-        }
+        report('正在同步照片到 QIMIAO BIGBANG…');
         await verify(tradeId, photo);
         const saved = db.trades.find(record => record.id === tradeId);
-        if (!saved || saved.packingPhoto !== photo || saved.status === '已取消') throw Error('交换记录已变更，请重新打开。');
+        if (!saved || saved.packingPhoto !== photo || saved.status === '已取消') throw Error('交换记录已变更，请重新选择照片。');
         if (!['已打包', '已邮寄', '已完成'].includes(saved.status)) {
             const previousStatus = saved.status;
             saved.status = '已打包';
@@ -628,101 +628,62 @@ async function uploadPackingPhoto() {
                 saved.status = previousStatus;
                 throw Error('照片已同步，但状态未保存，请重试。');
             }
-            if (current()) {
-                $('tradeStatus').value = saved.status;
-                syncTradeChecked();
-            }
         }
         await verify(tradeId, photo, saved.status);
-        if (current()) {
-            status.textContent = count + ' 张照片已同步到 QIMIAO BIGBANG · ' + saved.status + '。';
-            pendingPackingPhotos = null;
-        }
+        work.files = null;
+        work.prepared = null;
+        report(count + ' 张照片已同步到 QIMIAO BIGBANG · ' + saved.status + '。');
     } catch (error) {
-        if (current()) {
-            button.hidden = false;
-            status.textContent = error.message || '照片同步失败，请重试。';
-        }
+        work.retry = true;
+        report(error.message || '照片同步失败，请重试。');
     } finally {
-        button.disabled = false;
-        for (const picker of pickers) picker.disabled = false;
+        work.busy = false;
+        refresh();
     }
 }
 
-function openPackingSop(trade) {
-    if (!$('packingSop')) {
-        $('tradePackingOrders').insertAdjacentHTML('beforebegin', `<details class="fieldGroup" id="packingSop">
-                    <summary>打包 SOP</summary>
-                    <ol>
-                        <li>确认互换对象，按送出清单摆齐物料。</li>
-                        <li>打包好后拍照或选图，避免拍到地址和联系方式。</li>
-                        <li>照片会自动同步到该用户的 QIMIAO BIGBANG 记录。</li>
-                    </ol>
-                    <h3>拣货清单 · Picking List</h3>
-                    <p id="packingPickTotal"></p>
-                    <ul id="packingPickList"></ul>
-                    <h3>打包照片</h3>
-                    <p class="note">每笔可放 1–3 张，每张最多 300 MB。多张照片会拼成一张同步。</p>
-                    <div class="row" style="flex-wrap:wrap">
-                        <button class="btn alt" type="button" id="packingPhotoUpload">上传照片</button>
-                        <button class="btn alt" type="button" id="packingPhotoSnap">拍照</button>
-                        <button class="btn alt" type="button" id="packingPhotoReplace" hidden>替换照片</button>
-                    </div>
-                    <input id="packingPhoto" type="file" accept="image/*" multiple hidden>
-                    <input id="packingCameraPhoto" type="file" accept="image/*" capture="environment" hidden>
-                    <p id="packingPhotoSelection" role="status"></p>
-                    <button class="btn alt" type="button" id="packingPhotoSend" hidden>重试同步</button>
-                    <img id="packingPhotoPreview" alt="当前交换记录的打包照片" style="max-width:100%;max-height:360px;margin:12px 0;object-fit:contain" hidden>
-                </details>`);
-    }
+function bindPackingPhotoPanel() {
     const upload = $('packingPhoto');
     const camera = $('packingCameraPhoto');
-    const selection = $('packingPhotoSelection');
-    upload.value = camera.value = '';
-    pendingPackingPhotos = null;
-    showPackingPhotoPreview();
-    const count = savedPackingPhotoCount(trade);
-    selection.textContent = count ? '已保存 ' + count + ' / 3 张打包照片。' : '尚未选择照片。';
-    if (count) {
-        const preview = $('packingPhotoPreview');
-        preview.src = trade.packingPhoto;
-        preview.hidden = false;
-    }
-    const retry = $('packingPhotoSend');
-    const replace = $('packingPhotoReplace');
-    retry.hidden = true;
-    retry.onclick = uploadPackingPhoto;
-    replace.hidden = !count;
-    let replacing = false;
-    $('packingPhotoUpload').onclick = () => { replacing = false; upload.click(); };
-    $('packingPhotoSnap').onclick = () => camera.click();
-    replace.onclick = () => { replacing = true; upload.click(); };
-    const handleSelection = (input, replaceExisting) => {
+    let target;
+    const choose = (input, replace) => {
+        const trade = currentPackingTrade();
+        if (!trade || trade.status === '已取消' || packingPhotoWork.get(trade.id)?.busy) return;
+        target = { input, tradeId: trade.id, replace };
+        input.click();
+    };
+    const handleSelection = input => {
+        const selection = target;
         const files = [...input.files];
         input.value = '';
-        if (!files.length) return;
-        pendingPackingPhotos = null;
-        retry.hidden = true;
-        const saved = db.trades.find(record => record.id === $('tradeId').value);
-        if (!saved) { selection.textContent = '请先保存交换记录，再选择打包照片。'; return; }
-        const previousCount = replaceExisting ? 0 : savedPackingPhotoCount(saved);
-        if (previousCount + files.length > 3) {
-            selection.textContent = '每笔最多 3 张照片。请选择较少照片，或点「替换照片」。';
+        if (!files.length || selection?.input !== input) return;
+        const trade = db.trades.find(record => record.id === selection.tradeId);
+        if (!trade || trade.status === '已取消' || packingPhotoWork.get(trade.id)?.busy) return;
+        const previousCount = selection.replace ? 0 : savedPackingPhotoCount(trade);
+        const error = previousCount + files.length > 3 ? '每笔最多 3 张照片。请选择较少照片，或点「替换照片」。' :
+            files.some(file => file.size > packingPhotoMaxBytes) ? '单张照片最多 300 MB，请选择较小的照片。' : '';
+        if (error) {
+            packingPhotoWork.set(trade.id, { message: error });
+            renderPackingPhotoPanel(currentPackingTrade());
             return;
         }
-        if (files.some(file => file.size > packingPhotoMaxBytes)) {
-            selection.textContent = '单张照片最多 300 MB，请选择较小的照片。';
-            return;
-        }
-        pendingPackingPhotos = { files, previousCount, originalPhoto: saved.packingPhoto };
-        if (files.length === 1 && files[0].size <= 20_000_000 && !previousCount) showPackingPhotoPreview(files[0]);
-        void uploadPackingPhoto();
+        const work = { files, previousCount, originalPhoto: trade.packingPhoto };
+        packingPhotoWork.set(trade.id, work);
+        void uploadPackingPhoto(trade.id, work);
     };
-    upload.onchange = () => handleSelection(upload, replacing);
-    camera.onchange = () => handleSelection(camera, false);
-    $('packingSop').open = false;
-    renderPackingSopItems();
+    $('packingPhotoUpload').onclick = () => choose(upload, false);
+    $('packingPhotoReplace').onclick = () => choose(upload, true);
+    $('packingPhotoSnap').onclick = () => choose(camera, false);
+    upload.onchange = () => handleSelection(upload);
+    camera.onchange = () => handleSelection(camera);
+    $('packingPhotoSend').onclick = () => {
+        const trade = currentPackingTrade();
+        const work = trade && packingPhotoWork.get(trade.id);
+        if (work?.retry) void uploadPackingPhoto(trade.id, work);
+    };
 }
+
+bindPackingPhotoPanel();
 
 function packingStockPhoto(stock) {
     return /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(stock?.photo || '') ? stock.photo : '';
@@ -738,34 +699,6 @@ function packingThumbnail(src) {
     image.onerror = () => image.remove();
     return image;
 }
-
-function renderPackingSopItems() {
-    if (!$('packingPickList')) return;
-    const expectedItems = packingExpected(readTradeRows('give'));
-    const list = [...expectedItems].map(([stockId, qty]) => {
-        const row = document.createElement('li');
-        const stock = db.stocks.find(item => item.id === stockId);
-        const photo = packingStockPhoto(stock);
-        if (photo) {
-            const thumbnail = packingThumbnail(photo);
-            thumbnail.style.verticalAlign = 'middle';
-            thumbnail.style.marginInlineEnd = '8px';
-            row.append(thumbnail);
-        }
-        row.append((stock?.name || '已删除物料') + ' × ' + qty);
-        return row;
-    });
-    $('packingPickList').replaceChildren(...list);
-    const total = [...expectedItems.values()].reduce((sum, qty) => sum + qty, 0);
-    $('packingPickTotal').textContent = total ? list.length + ' 款 · 共 ' + total + ' 件' : '添加送出物料后自动生成。';
-}
-
-$('giveRows').addEventListener('input', () => renderPackingSopItems());
-$('giveRows').addEventListener('change', () => renderPackingSopItems());
-new MutationObserver(() => renderPackingSopItems()).observe($('giveRows'), {
-    childList: true
-});
-
 
 const pickedPackingItems = new Map();
 
@@ -919,20 +852,6 @@ function showPickingTrade() {
         };
         download.onclick = items.length ? exportPdf : null;
     }
-    const check = $('pickingPageCheck');
-    const photoDetails = $('pickingCompletedPhoto');
-    const image = $('pickingCompletedImage');
-    const photo = trade?.packingPhoto;
-    const canPreview = finishedByStaff && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo || '');
-    if (photoDetails.dataset.tradeId !== trade?.id) photoDetails.open = false;
-    photoDetails.dataset.tradeId = trade?.id || '';
-    photoDetails.hidden = !canPreview;
-    if (canPreview) {
-        if (image.getAttribute('src') !== photo) image.src = photo;
-        $('pickingCompletedSummary').textContent = trade.status + ' · ' + (trade.packedBy || '打包协作者') + ' · ' +
-            savedPackingPhotoCount(trade) + ' 张打包照片';
-    } else image.removeAttribute('src');
-    check.hidden = canPreview;
-    check.disabled = !items.length;
-    check.onclick = items.length ? () => openTrade(trade.id, true) : null;
+    renderPackingPhotoPanel(trade);
+    renderPackingOrders(trade);
 }
