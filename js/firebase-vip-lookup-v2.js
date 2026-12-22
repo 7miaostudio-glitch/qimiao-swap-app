@@ -34,6 +34,73 @@ if (!dataApiReady) {
     const encode = data => JSON.stringify({stocks:data.stocks||[], trades:data.trades||[], orders:data.orders||[], folders:data.folders||[]});
     const empty = data => !data.stocks?.length && !data.trades?.length && !data.orders?.length && (data.folders||[]).every(f=>f.id==='big-bang'&&f.name==='Big Bang');
     const hash = async str => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(str))), b=>b.toString(16).padStart(2,'0')).join('');
+    const collections = ['stocks','trades','orders','folders'];
+    const baselineKey = uid => markerKey(uid) + ':records';
+    async function snapshotRecords(data){
+      const result={};
+      for(const key of collections){
+        const rows=data[key]||[];
+        const ids=rows.map(row=>row?.id);
+        if(ids.some(id=>typeof id!=='string'||!id)||new Set(ids).size!==ids.length)throw Error('有记录编号缺失或重复，无法自动合并。');
+        result[key]=await Promise.all(rows.map(async row=>[row.id,await hash(JSON.stringify(row))]));
+      }
+      return result;
+    }
+    async function rememberSnapshot(uid,raw,digest){
+      localStorage.setItem(markerKey(uid),digest);
+      try {
+        const records=await snapshotRecords(JSON.parse(raw));
+        localStorage.setItem(baselineKey(uid),JSON.stringify({digest,records}));
+      } catch (error) {
+        console.warn('Could not save the sync comparison data:',error);
+      }
+    }
+    async function recoverSyncBaseline(uid,marker,local,remote){
+      if(!marker)return null;
+      try {
+        const saved=JSON.parse(localStorage.getItem(baselineKey(uid))||'null');
+        if(saved?.digest===marker&&collections.every(key=>Array.isArray(saved.records?.[key])))return saved.records;
+      } catch {}
+      // Older versions saved only the snapshot digest. Recover it when an unsynced new exchange was appended.
+      const remoteIds=new Set(remote.trades.map(row=>row.id));
+      const trades=[...local.trades];
+      for(let i=0;i<30&&trades.length&&!remoteIds.has(trades.at(-1).id);i++){
+        trades.pop();
+        const candidate={...local,trades};
+        if(await hash(encode(candidate))===marker)return snapshotRecords(candidate);
+      }
+      return null;
+    }
+    async function mergeSyncSnapshots(base,local,remote){
+      const localRecords=await snapshotRecords(local);
+      const remoteRecords=await snapshotRecords(remote);
+      const merged={};
+      for(const key of collections){
+        const before=new Map(base[key]);
+        const here=new Map(localRecords[key]);
+        const there=new Map(remoteRecords[key]);
+        const localById=new Map((local[key]||[]).map(row=>[row.id,row]));
+        const remoteById=new Map((remote[key]||[]).map(row=>[row.id,row]));
+        const records=new Map();
+        for(const id of new Set([...before.keys(),...here.keys(),...there.keys()])){
+          const original=before.get(id),a=here.get(id),b=there.get(id);
+          if(a!==original&&b!==original&&a!==b)throw Error('同一笔资料在本机和云端都有不同修改，请核对后再同步。');
+          const row=a!==original?localById.get(id):remoteById.get(id);
+          if(row)records.set(id,row);
+        }
+        const shared=new Set([...before.keys()].filter(id=>here.has(id)&&there.has(id)));
+        const order=map=>JSON.stringify([...map.keys()].filter(id=>shared.has(id)));
+        const localOrder=order(here),remoteOrder=order(there),baseOrder=order(before);
+        if(localOrder!==baseOrder&&remoteOrder!==baseOrder&&localOrder!==remoteOrder)throw Error('本机和云端修改了同一组排序，请核对后再同步。');
+        const primary=localOrder!==baseOrder?here:there;
+        merged[key]=[...new Set([...primary.keys(),...records.keys()])].filter(id=>records.has(id)).map(id=>records.get(id));
+      }
+      const folders=new Set(merged.folders.map(row=>row.id));
+      if([...merged.stocks,...merged.trades,...merged.orders].some(row=>!folders.has(row.folderId))){
+        throw Error('演唱会资料与本机修改冲突，请核对后再同步。');
+      }
+      return merged;
+    }
     const split = str => {
       const parts=[];
       // 180,000 UTF-16 units <= 540,000 UTF-8 bytes, safely below Firestore's limit.
@@ -1050,7 +1117,7 @@ if (!dataApiReady) {
         return {data,revision:null};
       });
     }
-    async function writeSnapshot(s,raw,approval=null){
+    async function writeSnapshot(s,raw,approval=null,remember=true){
       const parts=split(raw);
       if(parts.length>100)throw Error('云端分块数量超限');
       const digest=await hash(raw);
@@ -1059,7 +1126,7 @@ if (!dataApiReady) {
       const enabled=await dbSdk.runTransaction(firestore,async tx=>{
         const current=await tx.get(r.meta);
         const old=current.exists()?current.data():null;
-        if((old?.revision||null)!==s.revision)throw Error('另一台设备已更新云端，请重新连接并核对资料');
+        if((old?.revision||null)!==s.revision)throw Object.assign(Error('云端有较新的资料。本机修改已保留，点重新连接可核对并合并。'),{code:'snapshot-conflict'});
         if(old&&(!Number.isInteger(old.count)||old.count<1||old.count>100))throw Error('云端索引异常');
         if(approval){
           const req=await tx.get(approval.reqRef);
@@ -1074,7 +1141,7 @@ if (!dataApiReady) {
       });
       s.vip=enabled;
       s.revision=revision;
-      localStorage.setItem(markerKey(s.uid),digest);
+      if(remember)await rememberSnapshot(s.uid,raw,digest);
     }
     async function saveData(data) {
       if(!session||loading){
@@ -1116,37 +1183,32 @@ if (!dataApiReady) {
         const localHash=await hash(localRaw);
         const remoteHash=remoteRaw?await hash(remoteRaw):null;
         const marker=localStorage.getItem(markerKey(user.uid));
-        let useLocal=!remote.data||localRaw===remoteRaw;
+        let next=local;
         if(remote.data&&localRaw!==remoteRaw){
-          if(marker===localHash||(!marker&&empty(local)))useLocal=false;
-          else if(marker===remoteHash)useLocal=true;
-          else {
-            const localChoice=confirm('本机与云端资料不同。请确认已导出 JSON 备份。按「确定」将本机资料上传为新版云端数据；按「取消」将询问是否使用云端资料。');
-            if(localChoice)useLocal=true;
-            else if(confirm('确定使用云端资料替换本机？请确保已备份本机资料。'))useLocal=false;
-            else throw Error('已取消同步，保留本机资料');
+          if(marker===localHash||(!marker&&empty(local)))next=remote.data;
+          else if(marker!==remoteHash){
+            const baseline=await recoverSyncBaseline(user.uid,marker,local,remote.data);
+            if(!baseline)throw Error('本机与云端都有修改，缺少可核对的旧版本。两边资料都已保留。');
+            next=await mergeSyncSnapshots(baseline,local,remote.data);
           }
         }
+        const nextRaw=encode(next);
         if(encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
         const s={uid:user.uid,revision:remote.revision,vip:remote.vip===true};
-        if(useLocal){
-          if(!remote.revision||localRaw!==remoteRaw)await writeSnapshot(s,localRaw);
-          else localStorage.setItem(markerKey(user.uid),localHash);
-        }else{
-          if(!remote.revision)await writeSnapshot(s,remoteRaw);
-          if(encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
-          window.setAppDb(remote.data);
-          localStorage.setItem(cacheKey,encode(window.getAppDb()));
-          localStorage.setItem(markerKey(user.uid),await hash(encode(window.getAppDb())));
+        if(!remote.revision||nextRaw!==remoteRaw)await writeSnapshot(s,nextRaw,null,false);
+        if(encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
+        if(next!==local){
+          localStorage.setItem(cacheKey,nextRaw);
+          window.setAppDb(next);
         }
-        if(useLocal&&encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
+        await rememberSnapshot(user.uid,nextRaw,await hash(nextRaw));
         session=s;
         window.render();
-        if(s.vip){try{await publishCatalogue(s,useLocal?localRaw:remoteRaw);await refreshRequests();}catch(e){uiStatus('VIP 同步失败：'+e.message);}}
+        if(s.vip){try{await publishCatalogue(s,nextRaw);await refreshRequests();}catch(e){uiStatus('VIP 同步失败：'+e.message);}}
       }finally{loading=false;if(session?.vip)startAutoReceived(session);}
     }
 
-    window.firebaseStore = { save: async data => { try { await saveData(data); } catch (error) { console.error('V2 同步错误:', error); status.textContent = 'V2 同步失败：' + (error.code || error.message || '未知错误') + '；本机资料已保留。'; } } };
+    window.firebaseStore = { save: async data => { try { await saveData(data); } catch (error) { console.error('V2 同步错误:', error); status.textContent = 'V2 同步失败：' + (error.code === 'snapshot-conflict' ? error.message : (error.code || error.message || '未知错误') + '；本机资料已保留。'); } } };
     window.connectGoogle = async function () {
       connectButton.disabled = true;
       status.textContent = '正在连接 Google 账号…';
@@ -1172,7 +1234,7 @@ if (!dataApiReady) {
         console.error('Google account connection failed:', error);
         status.textContent = error?.code === 'auth/popup-blocked'
           ? '浏览器拦截了 Google 登录弹窗；请允许此网站的弹窗后重试。'
-          : `账号连接失败（${error?.code || error?.message || '未知错误'}）。请检查 Firebase Google 登录设置。`;
+          : `同步未完成（${error?.message || error?.code || '未知错误'}）。`;
       } finally {
         connectButton.disabled = false;
       }
