@@ -1320,11 +1320,17 @@ if (!dataApiReady) {
     let stopPackingResults=()=>{};
     let startPackingResults=()=>{};
     try {
-      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=packing-sop-1');
+      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=owner-packing-sync-1');
+      const packingSyncStatus=document.getElementById('pickingStaffSync');
+      const showPackingSync=message=>{
+        packingSyncStatus.textContent=message;
+        packingSyncStatus.hidden=!message;
+      };
+      let lastPackingReconnect=-Infinity;
       const importResult=(id,job,s=session)=>enqueue(async()=>{
         assertSession(s);
         if(!s.vip||auth.currentUser.isAnonymous)throw Error('请先连接 STUDIO 管理员账号。');
-        if(receivedFormOpen())throw Error('请先保存或关闭正在编辑的记录。');
+        if(receivedFormOpen())throw Object.assign(Error('请先保存或关闭正在编辑的记录。'),{code:'packing-busy'});
         const raw=encode(window.getAppDb());
         if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('请先同步本机资料。');
         const data=JSON.parse(raw);
@@ -1338,7 +1344,13 @@ if (!dataApiReady) {
         window.setAppDb(data);
         await rememberSnapshot(s.uid,next,await hash(next));
         window.render();
-        await publishCatalogue(s,next);
+        showPackingSync('协作者的打包状态和照片已同步到 STUDIO。');
+        try {
+          await publishCatalogue(s,next);
+        } catch(error) {
+          showPackingSync('打包结果已同步到 STUDIO，BIGBANG 照片待同步。');
+          console.warn('Packing result catalogue sync pending:',error);
+        }
       });
       const owner=()=>{
         assertSession(session);
@@ -1351,7 +1363,16 @@ if (!dataApiReady) {
           dbSdk,firestore,
           ready:()=>session!==s || (!loading&&!receivedFormOpen()),
           importResult:(id,job)=>session===s?importResult(id,job,s):Promise.resolve(),
-          onError:error=>{if(session===s)lookupStatus('打包结果待同步：'+(error.message||error.code));}
+          onError:error=>{
+            if(session!==s)return;
+            showPackingSync('协作者的打包结果待同步：'+(error.message||error.code));
+            if(error.code!=='snapshot-conflict'||loading||receivedFormOpen()||Date.now()-lastPackingReconnect<10000)return;
+            lastPackingReconnect=Date.now();
+            showPackingSync('正在重新连接并同步协作者的打包结果…');
+            void loadUserData(auth.currentUser).catch(reconnectError=>{
+              showPackingSync('协作者的打包结果待同步：'+(reconnectError.message||reconnectError.code));
+            });
+          }
         });
       };
       authSdk.onAuthStateChanged(auth,user=>{

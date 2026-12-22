@@ -205,6 +205,11 @@
                 <ul id="pickingPageItems"></ul>
                 <button id="pickingPagePdf" type="button" class="btn alt" style="width:100%;min-height:44px;margin-bottom:8px" disabled>下载 A6 PDF</button>
                 <button id="pickingDownloadMark" type="button" class="btn alt" style="width:100%;min-height:44px;margin-bottom:8px" disabled>标记为已下载</button>
+                <p id="pickingStaffSync" class="note" role="status" hidden></p>
+                <details id="pickingCompletedPhoto" hidden>
+                    <summary id="pickingCompletedSummary">查看打包照片</summary>
+                    <img id="pickingCompletedImage" class="staff-packing-preview" alt="已同步的打包照片">
+                </details>
                 <button id="pickingPageCheck" type="button" class="btn" disabled>📷 打包好，上传照片</button>
             </div>
         </section>
@@ -390,7 +395,7 @@
                 onclick="go('trades')"><span>💌</span>交换</button><button class="tab" data-tab="packing" onclick="go('packing')"><span>📦</span>打包</button><button class="tab" data-tab="orders" onclick="go('orders')"><span>📥</span>订单</button><button class="tab" data-tab="query" onclick="go('query')"><span>🔎</span>查询</button><button class="tab" data-tab="mailing" onclick="go('mailing')"><span>📮</span>邮寄</button><button class="tab" data-tab="report"
                 onclick="go('report')"><span>📊</span>统计</button><button class="tab" data-tab="vipCode" onclick="go('vipCode')"><span>👥</span>互换名字</button></div>
     </nav>
-    <script type="module" src="./js/studio-login.js?v=packing-sop-1"></script>
+    <script type="module" src="./js/studio-login.js?v=owner-packing-sync-1"></script>
 </body>
 
 </html>

@@ -833,7 +833,8 @@ function showPickingTrade() {
     const items = trade ? [...packingExpected(giveItems(trade))] : [];
     const total = items.reduce((sum, [, qty]) => sum + qty, 0);
     const key = JSON.stringify([activeFolderId, trade?.id, [...items].sort()]);
-    const picked = pickedPackingItems.get(key) || new Set();
+    const finishedByStaff = Boolean(trade?.packingStaffJobId);
+    const picked = finishedByStaff ? new Set(items.map(([id]) => id)) : pickedPackingItems.get(key) || new Set();
     const progress = $('pickingProgress');
     const updateProgress = () => {
         if (!progress) return;
@@ -850,6 +851,7 @@ function showPickingTrade() {
         const tick = document.createElement('input');
         tick.type = 'checkbox';
         tick.checked = picked.has(id);
+        tick.disabled = finishedByStaff;
         const name = document.createElement('span');
         const stock = db.stocks.find(item => item.id === id);
         const photo = packingStockPhoto(stock);
@@ -918,6 +920,19 @@ function showPickingTrade() {
         download.onclick = items.length ? exportPdf : null;
     }
     const check = $('pickingPageCheck');
+    const photoDetails = $('pickingCompletedPhoto');
+    const image = $('pickingCompletedImage');
+    const photo = trade?.packingPhoto;
+    const canPreview = finishedByStaff && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo || '');
+    if (photoDetails.dataset.tradeId !== trade?.id) photoDetails.open = false;
+    photoDetails.dataset.tradeId = trade?.id || '';
+    photoDetails.hidden = !canPreview;
+    if (canPreview) {
+        if (image.getAttribute('src') !== photo) image.src = photo;
+        $('pickingCompletedSummary').textContent = trade.status + ' · ' + (trade.packedBy || '打包协作者') + ' · ' +
+            savedPackingPhotoCount(trade) + ' 张打包照片';
+    } else image.removeAttribute('src');
+    check.hidden = canPreview;
     check.disabled = !items.length;
-    check.onclick = () => { if (items.length) openTrade(trade.id, true); };
+    check.onclick = items.length ? () => openTrade(trade.id, true) : null;
 }

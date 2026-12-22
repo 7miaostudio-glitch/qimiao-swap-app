@@ -147,10 +147,15 @@ export function watchPackingResults({ dbSdk, firestore, importResult, onError, r
             timer = setTimeout(process, 1500);
             return;
         }
-        for (const [key, { id, job }] of submitted) {
+        for (const [key, result] of submitted) {
             submitted.delete(key);
-            void importResult(id, job).catch(error => {
-                if (!stopped) onError(error);
+            void importResult(result.id, result.job).catch(error => {
+                if (stopped) return;
+                if (error.code === 'packing-busy') {
+                    submitted.set(key, result);
+                    clearTimeout(timer);
+                    timer = setTimeout(process, 1500);
+                } else onError(error);
             });
         }
     };
