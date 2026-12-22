@@ -49,6 +49,7 @@ function closeTrade() {
     $('tradeForm').classList.add('hidden');
     if ($('packingPhoto')) {
         $('packingPhoto').value = $('packingCameraPhoto').value = '';
+        pendingPackingPhotos = null;
         showPackingPhotoPreview();
     }
 }
@@ -620,19 +621,69 @@ async function compressPackingPhoto(file, url) {
     }
 }
 
+let pendingPackingPhotos = null;
+
+function savedPackingPhotoCount(trade) {
+    return trade?.packingPhoto ? ([2, 3].includes(trade.packingPhotoCount) ? trade.packingPhotoCount : 1) : 0;
+}
+
+async function preparePackingPhotos(batch) {
+    const fresh = [];
+    for (const file of batch.files) {
+        const url = URL.createObjectURL(file);
+        try { fresh.push(await compressPackingPhoto(file, url)); }
+        finally { URL.revokeObjectURL(url); }
+    }
+    const count = batch.previousCount + fresh.length;
+    if (count === 1) return { photo: fresh[0], count };
+
+    const canvas = document.createElement('canvas');
+    const cell = 420;
+    canvas.width = cell * 2;
+    canvas.height = count === 2 ? cell : cell * 2;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const decode = async src => {
+        const image = new Image();
+        image.src = src;
+        await image.decode();
+        return image;
+    };
+    if (batch.previousCount) {
+        const previous = await decode(batch.originalPhoto);
+        if (batch.previousCount === 2) {
+            ctx.drawImage(previous, 0, 0, cell * 2, cell);
+        } else {
+            drawTile(previous, 0);
+        }
+    }
+    for (let i = 0; i < fresh.length; i++) {
+        drawTile(await decode(fresh[i]), batch.previousCount + i);
+    }
+    function drawTile(image, index) {
+        const ratio = (cell - 12) / Math.max(image.naturalWidth, image.naturalHeight);
+        const w = image.naturalWidth * ratio;
+        const h = image.naturalHeight * ratio;
+        const x = index % 2 * cell + (cell - w) / 2;
+        const y = Math.floor(index / 2) * cell + (cell - h) / 2;
+        ctx.drawImage(image, x, y, w, h);
+    }
+    const photo = await compressPackingPhoto({ size: 0 }, canvas.toDataURL('image/jpeg', 0.92));
+    return { photo, count };
+}
+
 async function uploadPackingPhoto() {
+    const batch = pendingPackingPhotos;
     const tradeId = $('tradeId').value;
-    const file = selectedPackingPhoto();
     const status = $('packingPhotoSelection');
     const button = $('packingPhotoSend');
     const verify = window.verifyPackingPhotoSync;
-    if (button.disabled) return;
-    if (!file || !tradeId) { status.textContent = '请先保存交换记录，再选择打包照片。'; return; }
-    if (file.size > packingPhotoMaxBytes) { status.textContent = '单张照片最多 300 MB，请选择较小的照片。'; return; }
+    if (button.disabled || !batch) return;
+    if (!tradeId) { status.textContent = '请先保存交换记录，再选择打包照片。'; return; }
     if (!verify) { button.hidden = false; status.textContent = '请连接 STUDIO 的 Firebase 同步后重试。'; return; }
-    const pickers = [$('packingPhotoUpload'), $('packingPhotoSnap')];
-    const current = () => $('tradeId').value === tradeId && selectedPackingPhoto() === file;
-    const url = URL.createObjectURL(file);
+    const pickers = [$('packingPhotoUpload'), $('packingPhotoSnap'), $('packingPhotoReplace')];
+    const current = () => $('tradeId').value === tradeId && pendingPackingPhotos === batch;
     button.hidden = button.disabled = true;
     for (const picker of pickers) picker.disabled = true;
     status.textContent = '正在确认这笔交换的登录资料…';
@@ -640,23 +691,32 @@ async function uploadPackingPhoto() {
         await verify(tradeId);
         if (!current()) return;
         status.textContent = '正在压缩照片…';
-        const photo = await compressPackingPhoto(file, url);
+        batch.prepared ??= await preparePackingPhotos(batch);
         if (!current()) return;
-        if (file.size > 20_000_000) {
-            const preview = $('packingPhotoPreview');
-            preview.src = photo;
-            preview.hidden = false;
-        }
+        const { photo, count } = batch.prepared;
         const trade = db.trades.find(record => record.id === tradeId);
-        if (!trade || trade.status === '已取消') throw Error('这笔交换已取消或变更，请重新打开。');
+        if (!trade || trade.status === '已取消' || (trade.packingPhoto !== batch.originalPhoto && trade.packingPhoto !== photo)) {
+            throw Error('这笔交换或照片已变更，请重新打开。');
+        }
         const previous = trade.packingPhoto;
+        const previousCount = trade.packingPhotoCount;
         trade.packingPhoto = photo;
+        trade.packingPhotoCount = count;
         if (!persist()) {
             if (previous === undefined) delete trade.packingPhoto;
             else trade.packingPhoto = previous;
+            if (previousCount === undefined) delete trade.packingPhotoCount;
+            else trade.packingPhotoCount = previousCount;
             throw Error('照片未保存，请检查本机储存空间。');
         }
-        if (current()) status.textContent = '正在同步照片到 QIMIAO BIGBANG…';
+        if (current()) {
+            showPackingPhotoPreview();
+            const preview = $('packingPhotoPreview');
+            preview.src = photo;
+            preview.hidden = false;
+            $('packingPhotoReplace').hidden = false;
+            status.textContent = '正在同步照片到 QIMIAO BIGBANG…';
+        }
         await verify(tradeId, photo);
         const saved = db.trades.find(record => record.id === tradeId);
         if (!saved || saved.packingPhoto !== photo || saved.status === '已取消') throw Error('交换记录已变更，请重新打开。');
@@ -673,14 +733,16 @@ async function uploadPackingPhoto() {
             }
         }
         await verify(tradeId, photo, saved.status);
-        if (current()) status.textContent = '照片已同步到 QIMIAO BIGBANG · ' + saved.status + '。';
+        if (current()) {
+            status.textContent = count + ' 张照片已同步到 QIMIAO BIGBANG · ' + saved.status + '。';
+            pendingPackingPhotos = null;
+        }
     } catch (error) {
         if (current()) {
             button.hidden = false;
             status.textContent = error.message || '照片同步失败，请重试。';
         }
     } finally {
-        URL.revokeObjectURL(url);
         button.disabled = false;
         for (const picker of pickers) picker.disabled = false;
     }
@@ -699,12 +761,13 @@ function openPackingSop(trade) {
                     <p id="packingPickTotal"></p>
                     <ul id="packingPickList"></ul>
                     <h3>打包照片</h3>
-                    <p class="note">单张照片最多 300 MB，选图后会自动压缩并同步。</p>
+                    <p class="note">每笔可放 1–3 张，每张最多 300 MB。多张照片会拼成一张同步。</p>
                     <div class="row" style="flex-wrap:wrap">
                         <button class="btn alt" type="button" id="packingPhotoUpload">上传照片</button>
                         <button class="btn alt" type="button" id="packingPhotoSnap">拍照</button>
+                        <button class="btn alt" type="button" id="packingPhotoReplace" hidden>替换照片</button>
                     </div>
-                    <input id="packingPhoto" type="file" accept="image/*" hidden>
+                    <input id="packingPhoto" type="file" accept="image/*" multiple hidden>
                     <input id="packingCameraPhoto" type="file" accept="image/*" capture="environment" hidden>
                     <p id="packingPhotoSelection" role="status"></p>
                     <button class="btn alt" type="button" id="packingPhotoSend" hidden>重试同步</button>
@@ -715,26 +778,47 @@ function openPackingSop(trade) {
     const camera = $('packingCameraPhoto');
     const selection = $('packingPhotoSelection');
     upload.value = camera.value = '';
+    pendingPackingPhotos = null;
     showPackingPhotoPreview();
-    selection.textContent = trade?.packingPhoto ? '已保存一张打包照片。选新照片可替换。' : '尚未选择照片。';
-    if (trade?.packingPhoto) {
+    const count = savedPackingPhotoCount(trade);
+    selection.textContent = count ? '已保存 ' + count + ' / 3 张打包照片。' : '尚未选择照片。';
+    if (count) {
         const preview = $('packingPhotoPreview');
         preview.src = trade.packingPhoto;
         preview.hidden = false;
     }
-    $('packingPhotoSend').hidden = true;
-    $('packingPhotoSend').onclick = uploadPackingPhoto;
-    $('packingPhotoUpload').onclick = () => upload.click();
+    const retry = $('packingPhotoSend');
+    const replace = $('packingPhotoReplace');
+    retry.hidden = true;
+    retry.onclick = uploadPackingPhoto;
+    replace.hidden = !count;
+    let replacing = false;
+    $('packingPhotoUpload').onclick = () => { replacing = false; upload.click(); };
     $('packingPhotoSnap').onclick = () => camera.click();
-    for (const [input, other] of [[upload, camera], [camera, upload]]) {
-        input.onchange = () => {
-            if (input.files[0]) other.value = '';
-            const file = selectedPackingPhoto();
-            showPackingPhotoPreview(file && file.size <= 20_000_000 ? file : undefined);
-            selection.textContent = file ? '已选择：' + file.name : '尚未选择照片。';
-            if (file) void uploadPackingPhoto();
-        };
-    }
+    replace.onclick = () => { replacing = true; upload.click(); };
+    const handleSelection = (input, replaceExisting) => {
+        const files = [...input.files];
+        input.value = '';
+        if (!files.length) return;
+        pendingPackingPhotos = null;
+        retry.hidden = true;
+        const saved = db.trades.find(record => record.id === $('tradeId').value);
+        if (!saved) { selection.textContent = '请先保存交换记录，再选择打包照片。'; return; }
+        const previousCount = replaceExisting ? 0 : savedPackingPhotoCount(saved);
+        if (previousCount + files.length > 3) {
+            selection.textContent = '每笔最多 3 张照片。请选择较少照片，或点「替换照片」。';
+            return;
+        }
+        if (files.some(file => file.size > packingPhotoMaxBytes)) {
+            selection.textContent = '单张照片最多 300 MB，请选择较小的照片。';
+            return;
+        }
+        pendingPackingPhotos = { files, previousCount, originalPhoto: saved.packingPhoto };
+        if (files.length === 1 && files[0].size <= 20_000_000 && !previousCount) showPackingPhotoPreview(files[0]);
+        void uploadPackingPhoto();
+    };
+    upload.onchange = () => handleSelection(upload, replacing);
+    camera.onchange = () => handleSelection(camera, false);
     $('packingSop').open = false;
     renderPackingSopItems();
 }
@@ -781,10 +865,6 @@ new MutationObserver(() => renderPackingSopItems()).observe($('giveRows'), {
     childList: true
 });
 
-
-function selectedPackingPhoto() {
-    return $('packingPhoto').files[0] || $('packingCameraPhoto').files[0];
-}
 
 const pickedPackingItems = new Map();
 
