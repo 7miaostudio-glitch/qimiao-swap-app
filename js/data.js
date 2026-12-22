@@ -56,11 +56,18 @@ window.toggleTheme = function () {
 
 setTheme(localStorage.getItem(THEME_KEY) || 'light');
 
+const eventDateLabels = new Map([
+    ['19/12/2026', 'PRE CONCERT EVENT 19/12/2026'],
+    ['08/01/2027', 'PV BUKIT JALIL 08.01.2027'],
+    ['09/01/2027', 'DAY 1 09.01.2027'],
+    ['10/01/2027', 'DAY 2 10.01.2027']
+]);
+
 function formatDate(value) {
     const date = String(value || '');
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
     const display = match ? `${match[3]}/${match[2]}/${match[1]}` : date;
-    return display === '19/12/2026' ? 'PRE CONCERT EVENT ' + display : display;
+    return eventDateLabels.get(display.replaceAll('.', '/')) || display;
 }
 
 function folderStocks() { return db.stocks.filter(stock => stock.folderId === activeFolderId) }

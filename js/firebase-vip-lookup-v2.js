@@ -942,7 +942,6 @@ if (!dataApiReady) {
         groups.get(groupKey).push(row);
       }
       const groupOrder=key=>key===priority?-1:key==='邮寄'?1:key==='日期待定'?2:0;
-      const dayNames=new Map([['2026-12-19','19/12/2026 · PRE CONCERT EVENT'],['2027-01-09','Day 1 · 09/01/2027'],['2027-01-10','Day 2 · 10/01/2027']]);
       for(const [key,rows] of [...groups].sort(([a],[b])=>groupOrder(a)-groupOrder(b)||a.localeCompare(b))){
         const group=document.createElement('details');
         group.dataset.guestGroup=key;
@@ -952,7 +951,7 @@ if (!dataApiReady) {
         title.style.cssText='cursor:pointer;font-weight:700;padding:4px 0';
         const count=document.createElement('small');
         count.dataset.groupCount='';
-        title.append(key===priority?rosterFlag('重复待核对'):dayNames.get(key)||formatDate(key),' · ',count);
+        title.append(key===priority?rosterFlag('重复待核对'):formatDate(key),' · ',count);
         const list=document.createElement('ul');
         list.append(...rows);
         group.append(title,list);
@@ -965,7 +964,7 @@ if (!dataApiReady) {
         const field=select.dataset.guestFilter;
         const previous=select.value;
         const choices=[...new Set([...roster.querySelectorAll('li[data-trade-id]')].map(row=>row.dataset[field]))].sort((a,b)=>a.localeCompare(b,'zh'));
-        select.replaceChildren(select.options[0],...choices.map(value=>new Option(field==='date'?(dayNames.get(value)||formatDate(value)):value,value)));
+        select.replaceChildren(select.options[0],...choices.map(value=>new Option(field==='date'?formatDate(value):value,value)));
         if(choices.includes(previous))select.value=previous;
       }
       updateGuestPhotoStatuses();
