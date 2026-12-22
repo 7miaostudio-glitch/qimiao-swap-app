@@ -118,6 +118,12 @@ if (!dataApiReady) {
       const revision=s.revision;
       exchangeOverviewWork=exchangeOverviewWork.catch(()=>{}).then(async()=>{
         if(auth.currentUser?.uid!==s.uid||s.revision!==revision)return;
+        const {refreshAssignedPackingJobs}=await import('./packing-staff.js?v=packing-revision-1');
+        try {
+          await refreshAssignedPackingJobs({dbSdk,firestore,sourceRef:refs(s.uid).meta,revision,data:JSON.parse(raw)});
+        } catch(error) {
+          console.warn('Assigned picking list sync pending:',error);
+        }
         const {publishExchangeOverview}=await import('./exchange-overview.js?v=1');
         await publishExchangeOverview({dbSdk,db:firestore,sourceRef:refs(s.uid).meta,revision,hash,raw});
       }).catch(error=>console.warn('Staff exchange list sync pending:',error));
@@ -1332,7 +1338,7 @@ if (!dataApiReady) {
     let stopPackingResults=()=>{};
     let startPackingResults=()=>{};
     try {
-      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=staff-all-exchanges-1');
+      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=packing-revision-1');
       const packingSyncStatus=document.getElementById('pickingStaffSync');
       const showPackingSync=message=>{
         packingSyncStatus.textContent=message;

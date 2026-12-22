@@ -97,6 +97,43 @@ async function attachExchangeDetails({ dbSdk, firestore, getData }, doc, job) {
     });
 }
 
+export async function refreshAssignedPackingJobs({ dbSdk, firestore, sourceRef, revision, data }) {
+    const roles = await dbSdk.getDocsFromServer(dbSdk.collection(firestore, collectionName));
+    const records = new Map(data.trades.map(trade => [trade.id, trade]));
+    for (const role of roles.docs) {
+        if (role.data().active !== true) continue;
+        const jobs = dbSdk.collection(role.ref, 'jobs');
+        const pending = await dbSdk.getDocsFromServer(dbSdk.query(jobs, dbSdk.where('status', '==', 'assigned')));
+        for (const doc of pending.docs) {
+            const job = doc.data();
+            const trade = records.get(doc.id);
+            if (!trade || ['已打包','已完成','已邮寄','已取消'].includes(trade.status)) continue;
+            let next;
+            try { next = jobSummary(trade, data); }
+            catch (error) { console.warn('Could not build updated picking list:', error); continue; }
+            const planChanged = next.plan !== job.plan;
+            if (!planChanged && job.exchange?.date === String(trade.date || '').slice(0, 80) &&
+                job.exchange?.method === String(trade.method || '邮寄').slice(0, 80)) continue;
+            const exchange = await exchangeDetails(trade, data, next);
+            await dbSdk.runTransaction(firestore, async tx => {
+                const [source, currentDoc] = await Promise.all([tx.get(sourceRef), tx.get(doc.ref)]);
+                const current = currentDoc.data();
+                if (source.data()?.revision !== revision || current?.status !== 'assigned' ||
+                    current.assignmentId !== job.assignmentId || current.plan !== job.plan) return;
+                if (!planChanged) {
+                    tx.update(doc.ref, { exchange });
+                    return;
+                }
+                tx.update(doc.ref, {
+                    ...next, exchange, assignmentId: crypto.randomUUID(), planUpdatedAt: dbSdk.serverTimestamp(),
+                    pickingListDownloaded: dbSdk.deleteField(), pickingListDownloadedAt: dbSdk.deleteField(),
+                    downloadedAssignmentId: dbSdk.deleteField()
+                });
+            });
+        }
+    }
+}
+
 export function applyPackingResult(data, id, job) {
     const trade = data.trades.find(record => record.id === id);
     if (!trade) throw Error('找不到对应的交换记录。');
@@ -287,6 +324,7 @@ export function watchPackingResults({ dbSdk, firestore, getData, importResult, o
 
 function renderPackingJob({ doc, auth, dbSdk, user, access }) {
     let job = doc.data();
+    const assignmentId = job.assignmentId;
     const completed = job.status === 'packed';
     const card = node('article');
     card.className = 'panel packing-checklist';
@@ -361,7 +399,8 @@ function renderPackingJob({ doc, auth, dbSdk, user, access }) {
             if (auth.currentUser?.uid !== user.uid) throw Error('登录账号已变更。');
             await dbSdk.updateDoc(doc.ref, {
                 pickingListDownloaded: true,
-                pickingListDownloadedAt: dbSdk.serverTimestamp()
+                pickingListDownloadedAt: dbSdk.serverTimestamp(),
+                downloadedAssignmentId: assignmentId
             });
             downloadStarted = false;
             download.textContent = '下载 A6 PDF';
@@ -468,7 +507,8 @@ function renderPackingJob({ doc, auth, dbSdk, user, access }) {
             if (!active || auth.currentUser?.uid !== user.uid) return;
             await dbSdk.updateDoc(doc.ref, {
                 status: 'packed', photo: prepared.photo, photoCount: prepared.count,
-                packedByName: access.name, packedByUid: user.uid, packedAt: dbSdk.serverTimestamp()
+                packedByName: access.name, packedByUid: user.uid, packedAt: dbSdk.serverTimestamp(),
+                packedAssignmentId: assignmentId
             });
             message.textContent = '已打包 · 照片已提交。';
         } catch (error) {
@@ -645,7 +685,7 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
                 id: doc.id, folderId: record?.folderId || JSON.parse(job.plan)[0], folder: record?.folder,
                 name: job.name, date: job.exchange?.date || record?.date, method: job.exchange?.method || record?.method,
                 status: status === 'packed' ? '已打包' : record?.status || '已约定',
-                give: job.lines, receive: record?.receive || [], downloaded: Boolean(job.pickingListDownloaded || record?.downloaded)
+                give: job.lines, receive: record?.receive || [], downloaded: Boolean(job.pickingListDownloaded || (!job.planUpdatedAt && record?.downloaded))
             });
             if (previous?.assignmentId === assignmentId && previous?.status === status) {
                 previous.update(job);
