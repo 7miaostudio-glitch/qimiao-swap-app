@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#231815">
+    <title>QIMIAO STUDIO FREEBIES EXCHANGE</title>
+    <link rel="stylesheet" href="./styles.css?v=vip-code-tab">
+    <link rel="icon" type="image/png" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple@16.0.0/img/apple/64/1f4e6.png">
+<style>
+        .tradeActions { display:flex; gap:8px; flex:none }
+        .tradeActions .btn { display:grid; place-items:center; width:44px; height:44px; padding:0 }
+        #tradeOrderAsc[aria-pressed="true"] svg { transform:scaleY(-1) }
+    
+        /* Sunset Aura */
+        :root {
+            --page-background:transparent;
+            --cream:#321e28; --surface:#341f2bec; --surface-raised:#492a36;
+            --chocolate:#fff5df; --ink:#fff5df; --muted:#f5d5c5;
+            --button-bg:#ffac86; --button-text:#491721;
+            --button-alt-bg:#59303a; --button-alt-text:#fff5df;
+            --nav-bg:#321e28f5; --eyebrow-color:#ffde96;
+            --veil:#230f22cc; --glass:#321e28bb;
+        }
+        :root[data-theme="light"] {
+            --page-background:transparent; --cream:#fff4dc;
+            --chocolate:#63131c; --ink:#541720; --muted:#704039;
+            --mist:#b78074; --line:#ffffffbb; --mint:#c5edf1; --butter:#ffde96;
+            --surface:#fff9eddb; --surface-raised:#fff4e3; --input-bg:#fffdf3ed;
+            --button-bg:#b52b30; --button-text:#fffef4;
+            --button-alt-bg:#fff3ce; --button-alt-text:#63131c;
+            --button-danger-bg:#ffe0d9; --button-danger-text:#921526;
+            --nav-bg:#fff8ebf5; --tab-idle:#754638; --focus-color:#92232e;
+            --eyebrow-color:#63131c; --accent:#62c4da; --chip-text:#174457;
+            --panel-shadow:0 6px 22px #75242b14;
+            --veil:#fff4dc26; --glass:#fff9ed99;
+        }
+        body {isolation:isolate}
+        .sunsetAura {position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:-1;
+            background:#9691a3}
+        .sunsetAura::before,.sunsetAura::after {content:"";position:absolute;inset:-12%}
+        .sunsetAura::before {
+            background:
+              radial-gradient(ellipse 41% 35% at 12% 24%,#fa855a 25%,transparent 99%),
+              radial-gradient(ellipse 36% 26% at 80% 47%,#62c4da 24%,transparent 99%),
+              radial-gradient(ellipse 35% 31% at 16% 64%,#f6ffea,#ffde96 40%,transparent 99%),
+              radial-gradient(ellipse 45% 34% at 78% 34%,#c93638,transparent),
+              radial-gradient(ellipse 39% 31% at 78% 71%,#fa855a,#c9363899 53%,transparent),
+              radial-gradient(ellipse 40% 38% at 36% 84%,#62c4da,transparent),#a08593;
+        }
+        .sunsetAura::after {background:linear-gradient(var(--veil),var(--veil)),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.78' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.095'/%3E%3C/svg%3E")}
+        .sunsetAura i {position:absolute;z-index:1;color:#fffde7;font:22px serif;opacity:.72}
+        .sunsetAura i:first-child {left:1%;top:28%}
+        .sunsetAura i:last-child {right:1%;bottom:21%;font-size:16px}
+        .sunsetAura span {
+            position:absolute; width:61%; height:64%;
+            background:radial-gradient(ellipse,var(--core) 10%,var(--tone) 37%,transparent 69%);
+        }
+        .sunsetAura .coral {left:-12%;top:-7%;--core:#ffb16d;--tone:#fa7047e6}
+        .sunsetAura .sky {right:-12%;top:8%;--core:#88e5ed;--tone:#52c5e5ed}
+        .sunsetAura .honey {left:-10%;bottom:-7%;--core:#f6ffea;--tone:#ffde96ed}
+        @media (prefers-reduced-motion:no-preference) {
+            .sunsetAura .coral {animation:coralFlow 8s ease-in-out -3s infinite}
+            .sunsetAura .sky {animation:skyFlow 6.8s ease-in-out -2s infinite}
+            .sunsetAura .honey {animation:honeyFlow 9.6s ease-in-out -12s infinite}
+            .sunsetAura i {animation:auraGlow 7s ease-in-out infinite alternate}
+            .sunsetAura i:last-child {animation-delay:-7s}
+        }
+        @keyframes coralFlow {
+            0%,100% {transform:translate(-10vw,32vh) rotate(-18deg) scale(.88)}
+            35% {transform:translate(12vw,-13vh) rotate(12deg) scale(var(--peak,1.15))}
+            68% {transform:translate(55vw,6vh) rotate(32deg) scale(.98)}
+        }
+        @keyframes skyFlow {
+            0%,100% {transform:translate(9vw,30vh) rotate(18deg) scale(1.08)}
+            32% {transform:translate(-4vw,-25vh) rotate(-20deg) scale(.88)}
+            70% {transform:translate(-67vw,-8vh) rotate(12deg) scale(var(--peak,1.15))}
+        }
+        @keyframes honeyFlow {
+            0%,100% {transform:translate(-12vw,-34vh) rotate(12deg) scale(var(--peak,1.15))}
+            35% {transform:translate(18vw,8vh) rotate(-16deg) scale(.9)}
+            68% {transform:translate(69vw,-19vh) rotate(22deg) scale(1.06)}
+        }
+        @keyframes auraGlow {from {opacity:.3} to {opacity:.92}}
+        header p,.empty,.sectionTitle h2 {background:var(--glass);border-radius:12px;padding:6px 10px;width:fit-content}
+        .empty {margin:20px auto}
+        h1,h2,.eyebrow {font-family:Georgia,"Songti SC",serif;font-weight:700}
+        h1 {padding-right:44px;font-size:clamp(20px,5.5vw,27px)}
+        .eyebrow {letter-spacing:3px;font-size:13px}
+        .eyebrow::before {content:"✦ ";color:#f6ffea}
+        .folderBar,.tabs,.search {backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+        dialog {background:var(--cream);color:var(--ink)}
+    </style>
+    <style>
+        [hidden], body:not(.studio-owner) .studio-owner-only { display:none !important }
+        #studioLogin, #studioStaff { padding-top:24px }
+        #staffJobs ul { list-style:none; padding:0 }
+        #staffJobs label { min-height:36px }
+        #staffJobs input[type=file] { display:block }
+        #staffJobs input[type=checkbox] { width:auto }
+        #packing .packing-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+        #packing .packing-filters :is(input,select) { width:100%; min-height:44px }
+        #packing .packing-record-select, #packing .packing-filter-controls { grid-column:1/-1 }
+        #packing .packing-filter-controls { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px }
+        #packing .packing-summary { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px }
+        #packing .packing-summary .chip { margin:0 }
+        #pickingPageItems { list-style:none; padding:0; margin:12px 0 }
+        #pickingPageItems li + li { border-top:1px solid var(--mist) }
+        #pickingPageItems label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; min-height:48px; margin:0; cursor:pointer }
+        #pickingPageItems input { width:20px; height:20px; margin:0 }
+        #pickingPageItems span { overflow-wrap:anywhere }
+        #pickingPageItems b { font-variant-numeric:tabular-nums }
+        #pickingPageCheck { width:100%; min-height:44px }
+        @media(max-width:560px) { #packing .packing-filters { grid-template-columns:1fr } }
+    </style>
+</head>
+
+<body>
+    <div class="sunsetAura" aria-hidden="true"><i>✦</i>
+        <span class="coral"></span><span class="sky"></span><span class="honey"></span>
+        <i>✦</i>
+    </div>
+    <script>
+        for (const glow of document.querySelectorAll('.sunsetAura span')) {
+            glow.style.setProperty('--peak', (1.08 + Math.random() * .16).toFixed(2));
+        }
+    </script>
+    <header class="studio-owner-only">
+        <button id="themeToggle" class="btn alt themeToggle" style="position:fixed;top:16px;right:20px;z-index:10" type="button" onclick="toggleTheme()" aria-label="切换到原始模式" title="切换到原始模式">☀️</button>
+        <div class="eyebrow">QIMIAO STUDIO</div>
+        <h1>QIMIAO STUDIO 物料交换</h1>
+        <p>每一次交换，都是一份小小的快乐 ✨</p>
+        <p id="syncStatus" role="status">正在连接 Firebase V2…</p>
+        <button id="connectGoogle" class="btn alt" type="button" onclick="connectGoogle()" disabled>重新同步</button>
+        <button id="studioOwnerOut" class="btn alt" type="button">退出登录</button>
+        <div class="folderBar">
+            <label for="folderSelect">📁 当前演唱会</label>
+            <select id="folderSelect" onchange="changeFolder(this.value)"></select>
+            <button class="btn alt" type="button" onclick="renameFolder()">重命名</button>
+            <button class="btn danger" type="button" onclick="deleteCurrentConcert()">删除演唱会</button>
+            <button class="btn" type="button" onclick="addFolder()">＋ 新建文件夹</button>
+        </div>
+    </header>
+    <main id="studioLogin" class="wrap">
+        <div class="panel">
+            <h1>QIMIAO STUDIO</h1>
+            <p id="studioLoginStatus" role="status">正在连接 Google 登录…</p>
+            <button id="studioSignIn" class="btn" type="button" disabled>使用 Google 登录</button>
+            <button id="studioSignOut" class="btn alt" type="button" hidden>退出登录</button>
+        </div>
+    </main>
+    <main id="studioStaff" class="wrap" hidden>
+        <div class="panel">
+            <div class="eyebrow">QIMIAO STUDIO</div>
+            <h1>打包协作者</h1>
+            <p id="staffStatus" role="status"></p>
+            <button id="studioStaffOut" class="btn alt" type="button">退出登录</button>
+        </div>
+        <div id="staffJobs"></div>
+    </main>
+    <main class="wrap studio-owner-only">
+        <section id="home">
+            <div class="panel quickStart">
+                <h2>快速开始</h2>
+                <div class="row"><button class="btn" onclick="go('stock');openStock()">＋ 新增物料</button><button
+                        class="btn alt" onclick="go('trades');openTrade()">＋ 登记交换</button></div>
+                <div class="row" style="margin-top:9px"><button class="btn" onclick="openOrder()">＋ 开始销售订单</button><button
+                        class="btn alt" type="button" onclick="go('packing')">📦 打包</button></div>
+            </div>
+            <div class="stats">
+                <div class="stat"><small>📦 当前库存总数</small><b id="sTotal">0</b></div>
+                <div class="stat"><small>💌 已交换送出</small><b id="sDone">0</b></div>
+                <div class="stat"><small>⏳ 待完成交换</small><b id="sPending">0</b></div>
+                <div class="stat"><small>🎀 可交换数量</small><b id="sAvailable">0</b></div>
+            </div>
+        </section>
+        <section id="packing" class="hidden">
+            <div class="sectionTitle"><h2>拣货清单 · Pick List</h2></div>
+            <div class="panel packing-filters">
+                <div><label for="pickingSearch">搜索交换记录</label>
+                    <input id="pickingSearch" type="search" placeholder="互换名字、编号或 IG" autocomplete="off"></div>
+                <div><label for="pickingFilterDate">交换日期</label>
+                    <select id="pickingFilterDate"><option value="">全部日期</option></select></div>
+                <div><label for="pickingFilterMethod">交换方式</label>
+                    <select id="pickingFilterMethod"><option value="">全部方式</option><option>场地互换</option><option>邮寄</option></select></div>
+                <div><label for="pickingFilterStatus">交换状态</label>
+                    <select id="pickingFilterStatus"><option value="">全部状态</option><option>已约定</option><option>已确认</option><option>已打包</option><option>已邮寄</option><option>已完成</option><option>已取消</option></select></div>
+                <div class="packing-filter-controls">
+                    <small id="pickingFilterResult" role="status"></small>
+                    <button id="pickingFilterClear" class="btn alt" type="button">清除筛选</button>
+                </div>
+                <div class="packing-record-select"><label for="pickingTrade">选择交换记录</label>
+                    <select id="pickingTrade"></select></div>
+            </div>
+            <div class="panel packing-checklist">
+                <div class="packing-summary">
+                    <strong id="pickingPageTotal"></strong>
+                    <span id="pickingProgress" class="chip" role="status" hidden></span>
+                    <span id="pickingDownloadNote" class="chip" role="status" hidden></span>
+                </div>
+                <ul id="pickingPageItems"></ul>
+                <button id="pickingPagePdf" type="button" class="btn alt" style="width:100%;min-height:44px;margin-bottom:8px" disabled>下载 A6 PDF</button>
+                <button id="pickingDownloadMark" type="button" class="btn alt" style="width:100%;min-height:44px;margin-bottom:8px" disabled>标记为已下载</button>
+                <button id="pickingPageCheck" type="button" class="btn" disabled>📷 打包好，上传照片</button>
+            </div>
+        </section>
+        <section id="stock" class="hidden">
+            <div class="sectionTitle">
+                <h2>我的物料 📦</h2>
+                <button class="btn" type="button" onclick="openStock()">＋ 新增</button>
+            </div><input class="search" id="stockSearch" placeholder="🔎 搜索物料名称" oninput="render()">
+            <div id="stockList"></div>
+            <div id="stockForm" class="panel hidden">
+                <h2 id="stockFormTitle">新增物料</h2><input type="hidden" id="stockId">
+                <fieldset class="fieldGroup"><legend>必填信息</legend>
+                    <label>物料名称 *</label><input id="stockName" placeholder="例：GD 亚克力夹">
+                    <label>初始数量 *</label><input id="stockQty" type="number" min="0" step="1" placeholder="50">
+                </fieldset>
+                <fieldset class="fieldGroup optionalGroup"><legend>选填资料</legend>
+                    <label>物料照片（仅存在本机）</label><input id="stockPhoto" type="file" accept="image/*" onchange="loadPhoto(this)">
+                    <img id="preview" class="photoPreview" alt="照片预览">
+                    <label>备注</label><textarea id="stockNote" placeholder="尺寸、版本、成员等"></textarea>
+                </fieldset>
+                <div class="row" style="margin-top:14px"><button class="btn" onclick="saveStock()">保存物料</button><button
+                        class="btn alt" onclick="closeStock()">取消</button></div><button class="btn danger hidden"
+                    style="width:100%;margin-top:10px" id="deleteStock" onclick="deleteStock()">删除此物料</button>
+            </div>
+        </section>
+        <section id="trades" class="hidden">
+            <div class="sectionTitle">
+                <h2>交换记录 💌</h2><div class="tradeActions">
+                    <button id="tradeOrderAsc" class="btn alt" type="button" aria-pressed="false" aria-label="按交换名字升序排列" title="切换名字升序或降序" onclick="setTradeNameOrder(tradeNameOrder() === 'asc' ? 'desc' : 'asc')"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16m-4-4 4 4 4-4 M14 5h7m-7 6h5m-5 6h3"/></svg></button>
+                    <button class="btn" type="button" onclick="openTrade()" aria-label="新增交换记录" title="新增交换记录"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+                </div>
+            </div>
+            <div id="tradeForm" class="panel hidden">
+                <h2 id="tradeFormTitle">新增交换</h2><input type="hidden" id="tradeId">
+                <details id="tradeQuickFill" class="fieldGroup">
+                    <summary>📋 粘贴资料，自动填表</summary>
+                    <label for="tradeQuickText">每行一项，例如「互换名字：昵称」</label>
+                    <textarea id="tradeQuickText" rows="5" placeholder="互换名字：&#10;电话：&#10;日期：DD/MM/YYYY&#10;方式：场地互换&#10;送出：物料 ×1&#10;收到：物料 ×1&#10;备注：&#10;状态：已约定"></textarea>
+                    <button class="btn alt" type="button" onclick="fillTradeFromText()">识别并填入</button>
+                    <p id="tradeQuickStatus" role="status"></p>
+                </details>
+                <fieldset class="fieldGroup"><legend>必填信息</legend>
+                    <label>交换对象 / 昵称 *</label><input id="tradePerson" placeholder="例：小花">
+                    <label>我送出的物料 *</label><div id="giveRows"></div>
+                    <button type="button" class="btn alt" onclick="addTradeRow('give')">＋ 添加送出物料</button>
+                    <div class="summary">送出总数：<b id="giveTotal">0</b></div>
+                </fieldset>
+                <fieldset class="fieldGroup optionalGroup"><legend>选填资料</legend>
+                    <label>IG / 小红书账号</label><input id="tradeAccount" placeholder="@username">
+                    <label>IG 链接（选填）</label><input id="tradeIgLink" type="url" inputmode="url" placeholder="https://www.instagram.com/username/">
+                    <label>电话号码</label><input id="tradePhone" type="tel" inputmode="tel" placeholder="例：012-345 6789">
+                    <label>微信号</label><input id="tradeWechat" placeholder="输入微信号">
+                    <label>交换方式</label><select id="tradeMethod"><option value="邮寄">邮寄</option><option value="场地互换">场地互换</option></select>
+                    <label>对方给我的物料</label><div id="getRows"></div>
+                    <button type="button" class="btn alt" onclick="addTradeRow('get')">＋ 添加收到物料</button>
+                    <div class="summary">收到总数：<b id="getTotal">0</b></div>
+                    <label class="checkrow"><input id="tradeChecked" type="checkbox" onchange="toggleTradeChecked()"> 已互换</label>
+                    <label>其他状态</label><select id="tradeStatus" onchange="syncTradeChecked()"><option value="已约定">已约定</option><option value="已确认">已确认</option><option value="已打包">已打包</option><option value="已邮寄">已邮寄</option><option value="已完成">已完成</option><option value="已取消">已取消</option></select>
+                    <label>交换日期</label><input id="tradeDate" type="date">
+                    <label>备注 / 见面地点</label><textarea id="tradeNote" placeholder="例：演唱会入口 A"></textarea>
+                </fieldset>
+                <fieldset id="tradePackingOrders" class="fieldGroup hidden">
+                    <legend>一起打包的订单</legend>
+                    <div id="tradePackingList"></div>
+                    <label for="tradePackingSelect">销售订单</label>
+                    <select id="tradePackingSelect"></select>
+                    <button id="tradePackingAdd" class="btn alt" type="button" onclick="addPackingOrder()">＋ 选已有订单</button>
+                </fieldset>
+                <div class="row" style="margin-top:14px"><button class="btn" onclick="saveTrade()">保存记录</button><button
+                        class="btn alt" onclick="closeTrade()">取消</button></div><button class="btn danger hidden"
+                    style="width:100%;margin-top:10px" id="deleteTrade" onclick="deleteTrade()">删除此记录</button>
+            </div>
+            <div class="row" style="margin:8px 0"><label for="tradeMethodFilter" style="white-space:nowrap">交换方式筛选</label><select id="tradeMethodFilter" onchange="document.getElementById('tradeListDisclosure').open=true;renderTradeList()"><option value="">全部</option><option value="邮寄">📮 邮寄</option><option value="场地互换">🤝 场地互换</option></select></div>
+            <input class="search" id="tradeSearch" placeholder="🔎 搜索对方账号 / 物料" oninput="document.getElementById('tradeListDisclosure').open=true;render()">
+            <details class="panel" id="tradeListDisclosure"><summary style="font-weight:800;cursor:pointer;padding:8px 0">交换记录名单</summary><div id="tradeList" style="margin-top:10px"></div></details>
+        </section>
+        <section id="orders" class="hidden">
+            <div class="sectionTitle">
+                <h2>进货与销售 📦</h2>
+                <button class="btn" onclick="openOrder()">＋ 新增订单</button>
+            </div>
+            <p class="note">进货会增加库存；销售给客人后会自动扣减库存。</p>
+            <div id="orderCount" class="muted"></div>
+            <div id="orderList"></div>
+            <div id="orderForm" class="panel hidden">
+                <h2 id="orderFormTitle">新增补货订单</h2>
+                <input type="hidden" id="orderId">
+                <fieldset class="fieldGroup"><legend>订单类型</legend><label>订单类型 *</label><select id="orderType" onchange="syncOrderType()"><option value="sale">销售给客人</option><option value="restock">进货 / 入库</option></select></fieldset>
+                <div id="restockFields">
+                    <fieldset class="fieldGroup"><legend>必填信息</legend>
+                        <label>物料 *</label><select id="orderStock"></select>
+                        <label>入库数量 *</label><input id="orderQty" type="number" min="1" step="1" placeholder="例：20">
+                    </fieldset>
+                    <fieldset class="fieldGroup optionalGroup"><legend>选填资料</legend>
+                        <label>供应商 / 订单编号</label><input id="orderSupplier" placeholder="选填">
+                    </fieldset>
+                </div>
+                <div id="saleFields" class="hidden">
+                    <fieldset class="fieldGroup"><legend>必填信息</legend>
+                        <label>客人姓名 *</label><input id="orderParty" placeholder="输入客人姓名">
+                        <label>售卖物料 *</label><div id="saleItemRows"></div>
+                        <button type="button" class="btn alt" onclick="addSaleItem()">＋ 添加另一种物料</button>
+                        <div class="summary">订单总价：<b id="saleTotal">0.00</b></div>
+                        <label>售卖方式 *</label><select id="orderMethod" onchange="syncOrderMethod()"><option value="邮寄">邮寄</option><option value="场地互换">场地互换</option></select>
+                        <div id="orderAddressWrap"><label>邮寄地址 *</label><textarea id="orderAddress" placeholder="请填写收件地址"></textarea></div>
+                        <label>订单状态 *</label><select id="orderStatus"><option value="已下单">已下单</option><option value="已完成">已完成</option><option value="已取消">已取消</option></select>
+                    </fieldset>
+                    <fieldset class="fieldGroup optionalGroup"><legend>客户资料（选填）</legend>
+                        <label>IG / 小红书账号</label><input id="orderAccount" placeholder="@username">
+                        <label>IG 链接（选填）</label><input id="orderIgLink" type="url" inputmode="url" placeholder="https://www.instagram.com/username/">
+                        <label>电话号码</label><input id="orderPhone" type="tel" inputmode="tel" placeholder="例：012-345 6789">
+                        <label>微信号</label><input id="orderWechat" placeholder="输入微信号">
+                    </fieldset>
+                </div>
+                <fieldset class="fieldGroup optionalGroup"><legend>订单补充资料（选填）</legend>
+                    <label>日期</label><input id="orderDate" type="date">
+                    <label>备注</label><textarea id="orderNote" placeholder="选填"></textarea>
+                </fieldset>
+                <div class="row" style="margin-top:14px">
+                    <button class="btn" onclick="saveOrder()">保存并更新库存</button>
+                    <button class="btn alt" onclick="closeOrder()">取消</button>
+                </div>
+                <button class="btn danger hidden" style="width:100%;margin-top:10px" id="deleteOrder" onclick="deleteOrder()">删除此订单</button>
+            </div>
+        </section>
+        <section id="query" class="hidden">
+            <div class="sectionTitle"><h2>交换查询 🔎</h2></div>
+            <div class="panel">
+                <label>交换状态</label>
+                <select id="queryStatus" onchange="renderQuery()">
+                    <option value="">全部状态</option>
+                    <option value="已约定">已约定</option>
+                    <option value="已确认">已确认</option>
+                    <option value="已打包">已打包</option>
+                    <option value="已邮寄">已邮寄</option>
+                    <option value="已完成">已完成</option>
+                    <option value="已取消">已取消</option>
+                </select>
+                <div class="row">
+                    <div><label>开始日期</label><input id="queryDateFrom" type="date" onchange="renderQuery()"></div>
+                    <div><label>结束日期</label><input id="queryDateTo" type="date" onchange="renderQuery()"></div>
+                </div>
+                <button class="btn alt" style="margin-top:12px" onclick="clearQueryFilters()">清除筛选</button>
+            </div>
+            <div id="queryCount" class="muted"></div>
+            <div id="queryTradeList"></div>
+        </section>
+        <section id="mailing" class="hidden">
+            <div class="sectionTitle"><h2>邮寄交换 📮</h2></div>
+            <p class="note">显示所有交换方式为邮寄的记录，包括不同状态。</p>
+            <div id="mailingTradeList"></div>
+        </section>
+        <section id="report" class="hidden">
+            <h2>自动统计 📊</h2>
+            <div id="reportList" class="reportGrid"></div>
+            <details class="panel" id="receivedDisclosure">
+                <summary id="receivedSummary" style="font-weight:800;cursor:pointer;padding:8px 0">收到的物料</summary>
+                <p class="note" style="margin:8px 0">按物料数量从多到少排列</p>
+                <div id="receivedList" class="reportGrid"></div>
+            </details>
+            <div class="panel">
+                <h2>数据备份与恢复</h2>
+                <p class="note">数据会同步到 Firebase；本机也保留一份缓存。首次使用请配置 Firebase、启用 Google 登录并创建 Firestore。登录同一 Google 账号即可在各设备同步。照片与记录分块同步到 Firestore。</p>
+                <div class="row"><button class="btn" onclick="exportJSON()">⬇ 备份 JSON</button><button class="btn alt"
+                        onclick="exportCSV()">⬇ 导出 CSV</button></div><label>恢复 JSON 备份（会替换当前所有记录）</label><input
+                    type="file" accept=".json,application/json" onchange="importJSON(this)">
+                <hr><button class="btn danger" onclick="clearAll()">清空全部数据</button>
+            </div>
+        </section>
+        <section id="vipCode" class="hidden">
+            <div class="panel">
+                <h2>互换名字</h2>
+                <p class="note">仅发布 Big Bang 物料名称和是否可申请。库存数量仅在管理员后台查看。</p>
+                <div class="row"><button class="btn" id="vipPublish" type="button">启用 / 发布库存</button><button class="btn alt" id="vipRefresh" type="button">刷新 VIP 申请</button></div>
+                <p id="vipSyncStatus" role="status"></p><div id="vipRequests"></div><details><summary>管理旧登录方式</summary><p class="note">如需关联旧记录，请选择已有邀请码的 VIP，或填写已核实的 Firebase UID。</p><button class="btn alt" id="vipLookupLoad" type="button">加载 Big Bang 互换记录</button><label>选择互换记录<select id="vipLookupTrade"></select></label><label>已核实的 VIP Firebase UID<input id="vipLookupUid" autocomplete="off"></label><div class="row"><button class="btn" id="vipLookupLink" type="button">允许这个账号查看</button><button class="btn alt" id="vipLookupRevoke" type="button">移除旧登录方式</button></div><p id="vipLookupStatus" role="status"></p></details>
+            </div>
+        </section>
+    </main>
+    <nav class="tabs studio-owner-only">
+        <div class="tabs-inner"><button class="tab active" data-tab="home"
+                onclick="go('home')"><span>🏠</span>首页</button><button class="tab" data-tab="stock"
+                onclick="go('stock')"><span>🎀</span>物料</button><button class="tab" data-tab="trades"
+                onclick="go('trades')"><span>💌</span>交换</button><button class="tab" data-tab="packing" onclick="go('packing')"><span>📦</span>打包</button><button class="tab" data-tab="orders" onclick="go('orders')"><span>📥</span>订单</button><button class="tab" data-tab="query" onclick="go('query')"><span>🔎</span>查询</button><button class="tab" data-tab="mailing" onclick="go('mailing')"><span>📮</span>邮寄</button><button class="tab" data-tab="report"
+                onclick="go('report')"><span>📊</span>统计</button><button class="tab" data-tab="vipCode" onclick="go('vipCode')"><span>👥</span>互换名字</button></div>
+    </nav>
+    <script type="module" src="./js/studio-login.js?v=shared-login-2"></script>
+</body>
+
+</html>

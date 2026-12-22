@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>QIMIAO STUDIO · AI 打包核对</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #1c1414; color: #fff1df; font: 16px/1.55 system-ui, sans-serif }
+main { width: min(100% - 32px, 560px); margin: 3rem auto }
+header p { color: #ecc597; letter-spacing: .12em; font-size: .8rem; font-weight: 700 }
+h1 { margin: 0; line-height: 1.2; font-size: clamp(2rem, 7vw, 3rem) }
+h2 { margin: 0 0 .6rem; font-size: 1.25rem }
+section, dialog { background: #30221e; border: 1px solid #694e40; border-radius: 18px; padding: 20px; margin: 16px 0 }
+p { margin: .5rem 0 }
+small, .muted { color: #dec7b9 }
+button, input { font: inherit }
+button, input::file-selector-button { padding: .65rem 1rem; border-radius: 10px; font-weight: 700; border: 0; background: #f2cb9d; color: #281914 }
+button:disabled { opacity: .55 }
+input { display: block; max-width: 100%; margin: 10px 0 }
+input::file-selector-button { margin-right: 8px }
+img { display: block; width: 100%; max-height: 340px; object-fit: contain; border-radius: 10px; margin-top: 10px }
+[hidden] { display: none !important }
+dialog { color: inherit; max-width: min(90vw, 440px); margin: auto }
+dialog::backdrop { background: #0009 }
+summary { cursor: pointer }
+#report { white-space: pre-wrap; overflow-wrap: anywhere }
+</style>
+</head>
+<body>
+<main>
+<header><p>QIMIAO STUDIO</p><h1>AI 打包核对</h1></header>
+<section>
+  <h2>TEST 001</h2>
+  <p>应送出 <strong>GD 烧酒杯 × 1</strong></p>
+  <p class="muted">手机测试预览。照片在设备上处理，不会上传或同步到 BIGBANG。</p>
+</section>
+<section>
+  <h2><label for="photo">选择打包照片</label></h2>
+  <input id="photo" type="file" accept="image/*">
+  <p class="muted">首次核对需下载 AI 模型，建议使用 Wi-Fi。</p>
+  <img id="preview" alt="选中的打包照片" hidden>
+  <p><button id="check" disabled>开始 AI 核对</button></p>
+  <p id="status" role="status" aria-live="polite">请选择一张照片。</p>
+</section>
+<section id="result" hidden>
+  <h2 id="outcome"></h2>
+  <p id="report"></p>
+  <details id="model-details" hidden><summary>查看 AI 原始结果</summary><p id="raw"></p></details>
+</section>
+<section id="vip" hidden>
+  <h2>BIGBANG · VIP 模拟预览</h2>
+  <p>你的 freebies 已打包 💛</p>
+  <img id="vip-photo" alt="VIP 打包照片预览">
+  <small>仅在此页面预览</small>
+</section>
+<dialog id="review">
+  <h2>请手动复核</h2>
+  <p id="reason"></p>
+  <form method="dialog"><button>返回检查</button></form>
+</dialog>
+</main>
+<script type="module">
+const element = id => document.getElementById(id);
+const picker = element('photo');
+const check = element('check');
+const preview = element('preview');
+let photoUrl;
+let modelLoader;
+
+const itemNames = {
+  GD_CUP: 'GD 烧酒杯', TY_CUP: 'TY 烧酒杯', DS_CUP: 'DS 烧酒杯',
+  GD_LIGHT: 'GD 小夜灯', TY_LIGHT: 'TY 小夜灯', DS_LIGHT: 'DS 小夜灯',
+  GD_PEN: 'GD 笔', TY_PEN: 'TY 笔', DS_PEN: 'DS 笔',
+  OTHER: '其他物料'
+};
+
+function evaluateCount(reply) {
+  const response = JSON.parse(reply.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''));
+  if (!Array.isArray(response.items) || typeof response.uncertain !== 'boolean') {
+    throw new Error('AI 没有提供完整的核对结果。');
+  }
+  const counts = new Map();
+  for (const item of response.items) {
+    if (!item || !Object.hasOwn(itemNames, item.id) || counts.has(item.id) ||
+        !Number.isSafeInteger(item.count) || item.count < 1 || item.count > 100) {
+      throw new Error('AI 返回了无法确认的物料或数量。');
+    }
+    counts.set(item.id, item.count);
+  }
+  const report = [...counts].map(([id, count]) => itemNames[id] + ' × ' + count).join('\n');
+  const match = !response.uncertain && counts.size === 1 && counts.get('GD_CUP') === 1;
+  return { match, report: report || '未能确认任何物料。' };
+}
+
+function showResult(match, report, raw = '') {
+  element('status').textContent = '核对结束';
+  element('outcome').textContent = match ? '数量吻合 · 测试通过' : '请手动复核';
+  element('report').textContent = report;
+  element('raw').textContent = raw;
+  element('model-details').hidden = !raw;
+  element('result').hidden = false;
+  if (match) {
+    element('vip-photo').src = photoUrl;
+    element('vip').hidden = false;
+  } else {
+    element('reason').textContent = report + ' 请确认包裹内容，或换一张照片重试。';
+    element('review').showModal();
+  }
+}
+
+async function loadModel() {
+  const { env, AutoProcessor, AutoModelForVision2Seq, RawImage } =
+    await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
+  env.allowLocalModels = false;
+  env.backends.onnx.wasm.numThreads = 1;
+  const modelId = 'HuggingFaceTB/SmolVLM-256M-Instruct';
+  const processor = await AutoProcessor.from_pretrained(modelId);
+  const model = await AutoModelForVision2Seq.from_pretrained(modelId, {
+    device: 'wasm',
+    dtype: 'q8'
+  });
+  return { processor, model, RawImage };
+}
+
+const instructions = [
+  'Count the physical freebies in the foreground. Ignore unrelated background objects.',
+  'Clear shot cup IDs: GD_CUP blond hair in grey cat hood; TY_CUP pink hair with glasses in yellow lion hood; DS_CUP blue hair in yellow tiger hood.',
+  'White star light IDs: GD_LIGHT yellow hair with black sunglasses; TY_LIGHT pink hair; DS_LIGHT pale blue-grey hair.',
+  'Pen IDs: GD_PEN grey cat topper; TY_PEN yellow lion topper; DS_PEN yellow tiger topper. Count other foreground freebies as OTHER.',
+  'Return only JSON with an items array of objects with id and integer count and an uncertain boolean. Omit zero counts. Use uncertain true for hidden or unclear items.'
+].join(' ');
+
+picker.addEventListener('change', () => {
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  const file = picker.files[0];
+  photoUrl = file ? URL.createObjectURL(file) : undefined;
+  if (photoUrl) preview.src = photoUrl;
+  else preview.removeAttribute('src');
+  preview.hidden = !photoUrl;
+  check.disabled = !photoUrl;
+  element('result').hidden = true;
+  element('vip').hidden = true;
+  element('vip-photo').removeAttribute('src');
+  element('status').textContent = photoUrl ? '照片已选好。' : '请选择一张照片。';
+});
+
+check.addEventListener('click', async () => {
+  check.disabled = picker.disabled = true;
+  element('result').hidden = element('vip').hidden = true;
+  let raw = '';
+  try {
+    await preview.decode();
+    element('status').textContent = '正在准备 AI 模型，请保持页面开启…';
+    modelLoader ??= loadModel().catch(error => {
+      modelLoader = undefined;
+      throw error;
+    });
+    const { processor, model, RawImage } = await modelLoader;
+    element('status').textContent = '正在识别物料及数量…';
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 900 / Math.max(preview.naturalWidth, preview.naturalHeight));
+    canvas.width = Math.max(1, Math.round(preview.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(preview.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    context.drawImage(preview, 0, 0, canvas.width, canvas.height);
+    const frame = context.getImageData(0, 0, canvas.width, canvas.height);
+    const image = new RawImage(frame.data, frame.width, frame.height, 4);
+    const messages = [{ role: 'user', content: [{ type: 'image' }, { type: 'text', text: instructions }] }];
+    const prompt = processor.apply_chat_template(messages, { add_generation_prompt: true });
+    const inputs = await processor(prompt, [image], { do_image_splitting: false });
+    const output = await model.generate({ ...inputs, max_new_tokens: 220, do_sample: false });
+    [raw] = processor.batch_decode(output.slice(null, [inputs.input_ids.dims.at(-1), null]), {
+      skip_special_tokens: true
+    });
+    const result = evaluateCount(raw);
+    showResult(result.match, result.report, raw);
+  } catch (error) {
+    console.warn('Packing preview check failed', error);
+    showResult(false, raw ? 'AI 无法确认这张照片的数量。' : '无法读取照片或运行 AI。请重选照片，或稍后重试。', raw);
+  } finally {
+    check.disabled = picker.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
