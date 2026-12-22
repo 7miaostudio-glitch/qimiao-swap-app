@@ -670,6 +670,7 @@ if (!dataApiReady) {
       quickLinkPanel.hidden=!isBigBang;
       if(!isBigBang)return;
       quickLinkStatus.textContent='已保存 '+person+' 的互换记录。';
+      quickLinkButton.textContent=followUpOf?'查看共用登录链接':'前往生成登录链接';
       const syncFollowUp = async()=>{
         if(!followUpOf)return false;
         return enqueue(async()=>{
@@ -829,6 +830,37 @@ if (!dataApiReady) {
       badge.textContent='🚩 '+label;
       return badge;
     }
+    function followUpRoot(trades, trade) {
+      const fields=['person','account','phone','wechat','igLink'];
+      const visited=new Set();
+      while(trade?.followUpOf){
+        if(visited.has(trade.id))return null;
+        visited.add(trade.id);
+        const parent=trades.find(row=>row.id===trade.followUpOf&&row.folderId===trade.folderId);
+        if(!parent||!fields.every(key=>String(parent[key]||'').trim()===String(trade[key]||'').trim()))return null;
+        trade=parent;
+      }
+      return trade;
+    }
+    async function syncPendingFollowUp(trade, button, actions){
+      button.disabled=true;
+      const message=document.createElement('span');
+      message.setAttribute('role','status');
+      actions.append(message);
+      try{
+        const linked=await enqueue(async()=>{
+          const s=session;
+          assertSession(s);
+          const raw=encode(window.getAppDb());
+          if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('请先同步本机资料。');
+          return syncLookup(s,raw,{tradeId:String(trade.id),followUpOf:String(trade.followUpOf)});
+        });
+        if(!linked)throw Error('原记录还没有可用的登录链接。请刷新名单后核对。');
+        message.textContent=' 已同步到原登录链接。';
+        await refreshRequests();
+      }catch(error){message.textContent=' '+error.message;}
+      finally{button.disabled=false;}
+    }
     async function renderInvites(s,requests){
       const [snap,linksSnap]=await Promise.all([dbSdk.getDocs(inviteRef(s.uid)),dbSdk.getDoc(linkRef(s.uid))]);
       if(session!==s||auth.currentUser?.uid!==s.uid)return;
@@ -846,6 +878,9 @@ if (!dataApiReady) {
         const tradeId=String(trade.id);
         const uid=links.get(tradeId)||requestOwners.get(tradeId);
         const invite=invites.get(uid);
+        const root=trade.followUpOf?followUpRoot(trades,trade):null;
+        const rootId=root?String(root.id):'';
+        const rootUid=rootId&&(links.get(rootId)||requestOwners.get(rootId));
         const row=document.createElement('li');
         const recipient=String(trade.person||trade.account||'未填写');
         const account=trade.account&&trade.account!==recipient?' · '+trade.account:'';
@@ -871,6 +906,7 @@ if (!dataApiReady) {
         const actions=document.createElement('span');
         if(invite&&(invite.kind==='name'||invite.number)){
           showGuestAccess(actions,invite.recipient,invite.code,typeof invite.pin==='string'&&/^\d{4}$/.test(invite.pin)?invite.pin:'');
+          if(rootUid===uid)actions.append(' · 与原互换共用链接');
         }else if(uid){
           if(invite?.code){
             const previous=document.createElement('span');
@@ -883,10 +919,22 @@ if (!dataApiReady) {
           const pinButton=document.createElement('button');
           pinButton.type='button';
           pinButton.className='btn alt';
-          pinButton.textContent='生成登录链接';
-          pinButton.setAttribute('aria-label','为 '+recipient+' 生成登录链接');
-          pinButton.onclick=()=>setupGuestLogin(tradeId,recipient,pinButton,actions);
-          actions.append(pinButton);
+          if(trade.followUpOf){
+            if(!root){
+              actions.textContent='追加互换的身份资料需要核对';
+            }else{
+              pinButton.textContent=rootUid?'同步到原链接':'生成共用登录链接';
+              pinButton.onclick=rootUid
+                ? ()=>syncPendingFollowUp(trade,pinButton,actions)
+                : ()=>setupGuestLogin(rootId,String(root.person||recipient),pinButton,actions);
+              actions.append(pinButton);
+            }
+          }else{
+            pinButton.textContent='生成登录链接';
+            pinButton.setAttribute('aria-label','为 '+recipient+' 生成登录链接');
+            pinButton.onclick=()=>setupGuestLogin(tradeId,recipient,pinButton,actions);
+            actions.append(pinButton);
+          }
         }
         row.append(actions);
         const groupKey=flag?.pinned?priority:row.dataset.method==='邮寄'?'邮寄':row.dataset.date;
@@ -1007,12 +1055,16 @@ if (!dataApiReady) {
           const trades=bigBangTrades(data);
           const source=trades.find(t=>String(t.id)===change.followUpOf);
           const added=trades.find(t=>String(t.id)===change.tradeId);
-          const identity=['person','account','phone','wechat','igLink'];
-          if(!source||!added||source===added||source.status!=='已完成'||added.followUpOf!==source.id||
-            !identity.every(key=>String(source[key]||'').trim()===String(added[key]||'').trim())){
+          const root=followUpRoot(trades,added);
+          if(!source||!added||!root||source===added||added.followUpOf!==source.id){
             throw Error('追加互换和原记录的身份资料不一致。');
           }
-          const owners=new Set(next.filter(link=>link.tradeId===change.followUpOf).map(link=>link.uid));
+          const owners=new Set(next.filter(link=>link.tradeId===String(root.id)).map(link=>link.uid));
+          if(!owners.size&&String(root.id).startsWith('vip-')){
+            const request=await tx.get(dbSdk.doc(requestsRef,String(root.id).slice(4)));
+            const data=request.data();
+            if(data&&['Confirmed','Collected'].includes(data.status)&&validUid(data.vipUid))owners.add(data.vipUid);
+          }
           if(owners.size!==1)return false;
           const [uid]=owners;
           const previous=new Set(next.filter(link=>link.tradeId===change.tradeId).map(link=>link.uid));
@@ -1022,10 +1074,20 @@ if (!dataApiReady) {
           }
           next.push({tradeId:change.tradeId,uid});
         }else if(change){
-          if(!bigBangTrades(data).some(t=>String(t.id)===change.tradeId))throw Error('未找到交换记录');
-          if(change.invite&&(change.tradeId.startsWith('vip-')||next.some(link=>link.tradeId===change.tradeId)))throw Error('这位互换对象已有登录方式，请刷新名单查看');
+          const trades=bigBangTrades(data);
+          const selected=trades.find(t=>String(t.id)===change.tradeId);
+          if(!selected)throw Error('未找到交换记录');
+          if(change.invite&&(selected.followUpOf||change.tradeId.startsWith('vip-')||next.some(link=>link.tradeId===change.tradeId)))throw Error('请使用原互换记录的登录方式，或刷新名单查看。');
           next=next.filter(x=>x.tradeId!==change.tradeId);
           if(change.uid)next.push({tradeId:change.tradeId,uid:change.uid});
+          if(change.invite){
+            const assigned=new Set(next.map(link=>link.tradeId));
+            for(const trade of trades){
+              if(trade.followUpOf&&!assigned.has(String(trade.id))&&followUpRoot(trades,trade)===selected){
+                next.push({tradeId:String(trade.id),uid:change.uid});
+              }
+            }
+          }
         }
         const uids=[...new Set([...prior.filter(validUid),...next.map(x=>x.uid)])];
         if(uids.length>300||next.length>2000)throw Error('VIP 关联数量超限');
