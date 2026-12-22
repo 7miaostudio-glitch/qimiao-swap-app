@@ -99,6 +99,9 @@
         #staffJobs label { min-height:36px }
         #staffJobs input[type=file] { display:block }
         #staffJobs input[type=checkbox] { width:auto }
+        .staff-packing-actions { display:flex; flex-wrap:wrap; gap:8px }
+        .staff-packing-actions > div { width: min(100%, 140px) }
+        .staff-packing-preview { display:block; max-width:100%; max-height:300px; margin:8px 0; object-fit:contain }
         #packing .packing-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
         #packing .packing-filters :is(input,select) { width:100%; min-height:44px }
         #packing .packing-record-select, #packing .packing-filter-controls { grid-column:1/-1 }
@@ -387,7 +390,7 @@
                 onclick="go('trades')"><span>💌</span>交换</button><button class="tab" data-tab="packing" onclick="go('packing')"><span>📦</span>打包</button><button class="tab" data-tab="orders" onclick="go('orders')"><span>📥</span>订单</button><button class="tab" data-tab="query" onclick="go('query')"><span>🔎</span>查询</button><button class="tab" data-tab="mailing" onclick="go('mailing')"><span>📮</span>邮寄</button><button class="tab" data-tab="report"
                 onclick="go('report')"><span>📊</span>统计</button><button class="tab" data-tab="vipCode" onclick="go('vipCode')"><span>👥</span>互换名字</button></div>
     </nav>
-    <script type="module" src="./js/studio-login.js?v=shared-login-2"></script>
+    <script type="module" src="./js/studio-login.js?v=packing-sop-1"></script>
 </body>
 
 </html>

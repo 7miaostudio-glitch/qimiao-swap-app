@@ -1,5 +1,7 @@
 import { downloadPickingPdf } from './picking-pdf.js?v=a6-1';
 
+import { packingPhotoMaxBytes, preparePackingPhotos } from './packing-photo.js?v=1';
+
 const collectionName = 'packingStaff';
 const photoPattern = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
 
@@ -131,104 +133,240 @@ export function mountPackingOwner({ dbSdk, firestore, owner, getData, importResu
     link.rel = 'noopener';
 }
 
-async function packingPhoto(files) {
-    if (files.length < 1 || files.length > 3 || files.some(file => file.size > 300000000)) throw Error('请选择 1–3 张照片，每张最多 300 MB。');
-    const canvas = document.createElement('canvas');
-    const cell = 420;
-    canvas.width = files.length === 1 ? cell : cell * 2;
-    canvas.height = files.length === 3 ? cell * 2 : cell;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = 'white';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    for (const [i, file] of files.entries()) {
-        const url = URL.createObjectURL(file);
-        try {
-            const image = new Image();
-            image.src = url;
-            await image.decode();
-            const ratio = (cell - 8) / Math.max(image.naturalWidth, image.naturalHeight);
-            const w = image.naturalWidth * ratio;
-            const h = image.naturalHeight * ratio;
-            ctx.drawImage(image, i % 2 * cell + (cell - w) / 2, Math.floor(i / 2) * cell + (cell - h) / 2, w, h);
-        } finally { URL.revokeObjectURL(url); }
-    }
-    const smaller = document.createElement('canvas');
-    for (const side of [840, 640, 480, 320, 200, 120]) {
-        const ratio = Math.min(1, side / Math.max(canvas.width, canvas.height));
-        smaller.width = Math.round(canvas.width * ratio);
-        smaller.height = Math.round(canvas.height * ratio);
-        smaller.getContext('2d').drawImage(canvas, 0, 0, smaller.width, smaller.height);
-        for (const quality of [0.78, 0.58, 0.38]) {
-            const photo = smaller.toDataURL('image/jpeg', quality);
-            if (photo.length <= 32000 && photoPattern.test(photo)) return photo;
+export function watchPackingResults({ dbSdk, firestore, importResult, onError, ready }) {
+    const roles = dbSdk.collection(firestore, collectionName);
+    const stops = new Map();
+    const submitted = new Map();
+    const seen = new Set();
+    let stopped = false;
+    let timer;
+    const process = () => {
+        clearTimeout(timer);
+        if (stopped || !submitted.size) return;
+        if (!ready()) {
+            timer = setTimeout(process, 1500);
+            return;
         }
+        for (const [key, { id, job }] of submitted) {
+            submitted.delete(key);
+            void importResult(id, job).catch(error => {
+                if (!stopped) onError(error);
+            });
+        }
+    };
+    const stopRoles = dbSdk.onSnapshot(roles, { includeMetadataChanges: true }, snapshot => {
+        if (snapshot.metadata.fromCache) return;
+        const emails = new Set(snapshot.docs.map(role => role.id));
+        for (const [email, stop] of stops) {
+            if (!emails.has(email)) {
+                stop();
+                stops.delete(email);
+            }
+        }
+        for (const role of snapshot.docs) {
+            if (stops.has(role.id)) continue;
+            const jobs = dbSdk.collection(role.ref, 'jobs');
+            const packed = dbSdk.query(jobs, dbSdk.where('status', '==', 'packed'));
+            stops.set(role.id, dbSdk.onSnapshot(packed, { includeMetadataChanges: true }, results => {
+                if (stopped || results.metadata.fromCache) return;
+                for (const doc of results.docs) {
+                    const job = doc.data();
+                    const key = role.id + '/' + doc.id + '/' + job.assignmentId;
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    submitted.set(key, { id: doc.id, job });
+                }
+                process();
+            }, onError));
+        }
+    }, onError);
+    return () => {
+        stopped = true;
+        clearTimeout(timer);
+        stopRoles();
+        for (const stop of stops.values()) stop();
+    };
+}
+
+function renderPackingJob({ doc, auth, dbSdk, user, access }) {
+    const job = doc.data();
+    const completed = job.status === 'packed';
+    const card = node('article');
+    card.className = 'panel';
+    node('h2', job.name, card);
+    const progress = node('p', '', card);
+    progress.setAttribute('role', 'status');
+    const items = node('ul', '', card);
+    const ticks = job.lines.map(item => {
+        const label = node('label', '', node('li', '', items));
+        label.className = 'checkrow';
+        const tick = node('input', '', label);
+        tick.type = 'checkbox';
+        tick.checked = tick.disabled = completed;
+        label.append(item.name + ' × ' + item.qty);
+        return tick;
+    });
+    const showProgress = () => {
+        const picked = ticks.reduce((count, tick, index) => count + (tick.checked ? job.lines[index].qty : 0), 0);
+        const total = job.lines.reduce((count, item) => count + item.qty, 0);
+        progress.textContent = '已拣 ' + picked + ' / ' + total + ' 件';
+    };
+    ticks.forEach(tick => { tick.onchange = showProgress; });
+    showProgress();
+    const printStatus = node('p', '', card);
+    printStatus.setAttribute('role', 'status');
+    const download = button('下载 A6 拣货单 PDF', card, async () => {
+        download.disabled = true;
+        printStatus.textContent = '';
+        try {
+            await downloadPickingPdf(job.name, job.lines);
+        } catch (error) {
+            printStatus.textContent = '无法生成拣货单 PDF，请重试。';
+            console.error('Could not generate assigned picking list:', error);
+        } finally {
+            download.disabled = false;
+        }
+    });
+
+    const sop = node('fieldset', '', card);
+    sop.className = 'fieldGroup';
+    node('legend', '打包 SOP', sop);
+    if (completed) {
+        node('p', '已打包 · ' + job.packedByName + ' · 已提交 ' + job.photoCount + ' 张照片', sop);
+        if (typeof job.photo === 'string' && photoPattern.test(job.photo)) {
+            const saved = node('img', '', sop);
+            saved.className = 'staff-packing-preview';
+            saved.alt = '已保存的打包照片';
+            saved.src = job.photo;
+        }
+        return { card, dispose() {} };
     }
-    throw Error('照片压缩失败，请换一张照片。');
+
+    const steps = node('ol', '', sop);
+    node('li', '确认互换名字，按清单拣齐并勾选物料。', steps);
+    node('li', '打包好后拍照或上传，请避开地址和联系方式。', steps);
+    node('li', '提交后标记为已打包。已关联的交换照片会在主账号连接同步后更新到 QIMIAO BIGBANG。', steps);
+    node('p', '每笔可放 1–3 张，每张最多 300 MB。多张照片会拼成一张同步。', sop).className = 'note';
+    const actions = node('div', '', sop);
+    actions.className = 'staff-packing-actions';
+    const upload = node('input', '', actions);
+    upload.type = 'file';
+    upload.accept = 'image/*';
+    upload.multiple = upload.hidden = true;
+    const camera = node('input', '', actions);
+    camera.type = 'file';
+    camera.accept = 'image/*';
+    camera.setAttribute('capture', 'environment');
+    camera.hidden = true;
+    const uploadButton = button('上传照片', actions, () => upload.click());
+    const cameraButton = button('拍照', actions, () => camera.click());
+    const previews = node('div', '', sop);
+    previews.className = 'staff-packing-actions';
+    const message = node('p', '', sop);
+    message.setAttribute('role', 'status');
+    message.textContent = '尚未选择照片。';
+    const files = [];
+    const urls = [];
+    const dispose = () => {
+        for (const url of urls) URL.revokeObjectURL(url);
+        urls.length = 0;
+    };
+    let active = true;
+    let prepared;
+
+    const showSelection = () => {
+        dispose();
+        previews.replaceChildren();
+        files.forEach((file, index) => {
+            const tile = node('div', '', previews);
+            const image = node('img', '', tile);
+            image.className = 'staff-packing-preview';
+            image.alt = '打包照片 ' + (index + 1);
+            image.src = URL.createObjectURL(file);
+            urls.push(image.src);
+            button('移除照片 ' + (index + 1), tile, () => {
+                files.splice(index, 1);
+                prepared = undefined;
+                showSelection();
+            });
+        });
+        message.textContent = '已选 ' + files.length + ' / 3 张照片。';
+        submit.textContent = '提交照片并完成打包';
+    };
+
+    const select = input => {
+        const selected = [...input.files];
+        input.value = '';
+        if (!selected.length) return;
+        if (files.length + selected.length > 3 || selected.some(file => file.size > packingPhotoMaxBytes)) {
+            message.textContent = '每笔最多 3 张照片，每张最多 300 MB。';
+            return;
+        }
+        files.push(...selected);
+        prepared = undefined;
+        showSelection();
+    };
+    upload.onchange = () => select(upload);
+    camera.onchange = () => select(camera);
+    const submit = button('提交照片并完成打包', sop, async () => {
+        if (ticks.some(tick => !tick.checked)) { message.textContent = '请先勾选全部物料。'; return; }
+        if (!files.length) { message.textContent = '请先上传照片或拍照。'; return; }
+        const controls = [submit, uploadButton, cameraButton, ...ticks, ...previews.querySelectorAll('button')];
+        controls.forEach(control => { control.disabled = true; });
+        message.textContent = prepared ? '正在提交照片…' : '正在处理照片…';
+        try {
+            prepared ??= await preparePackingPhotos({ files, previousCount: 0 });
+            if (!active || auth.currentUser?.uid !== user.uid) return;
+            await dbSdk.updateDoc(doc.ref, {
+                status: 'packed', photo: prepared.photo, photoCount: prepared.count,
+                packedByName: access.name, packedByUid: user.uid, packedAt: dbSdk.serverTimestamp()
+            });
+            message.textContent = '已打包 · 照片已提交。';
+        } catch (error) {
+            if (active) {
+                message.textContent = error.message || '照片提交失败，请重试。';
+                submit.textContent = '重试提交照片';
+            }
+        } finally {
+            controls.forEach(control => { control.disabled = false; });
+        }
+    });
+    return { card, dispose() { active = false; dispose(); } };
 }
 
 export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
     const status = document.getElementById('staffStatus');
     const list = document.getElementById('staffJobs');
     status.textContent = access.name;
-    return dbSdk.onSnapshot(dbSdk.collection(role, 'jobs'), snapshot => {
+    const empty = node('p', '暂无分配给你的打包单。', list);
+    empty.hidden = true;
+    const rendered = new Map();
+    const clear = () => {
+        for (const entry of rendered.values()) entry.dispose();
+        rendered.clear();
         list.replaceChildren();
-        if (snapshot.empty) node('p', '暂无分配给你的打包单。', list);
-        for (const doc of snapshot.docs) {
-            const job = doc.data();
-            const card = node('article', '', list);
-            card.className = 'panel';
-            node('h2', job.name, card);
-            const items = node('ul', '', card);
-            const ticks = job.lines.map(item => {
-                const label = node('label', '', node('li', '', items));
-                label.className = 'checkrow';
-                const tick = node('input', '', label);
-                tick.type = 'checkbox';
-                label.append(item.name + ' × ' + item.qty);
-                return tick;
-            });
-            const printStatus = node('p', '', card);
-            printStatus.setAttribute('role', 'status');
-            const download = button('下载 A6 拣货单 PDF', card, async () => {
-                download.disabled = true;
-                printStatus.textContent = '';
-                try {
-                    await downloadPickingPdf(job.name, job.lines);
-                } catch (error) {
-                    printStatus.textContent = '无法生成拣货单 PDF，请重试。';
-                    console.error('Could not generate assigned picking list:', error);
-                } finally {
-                    download.disabled = false;
-                }
-            });
-            if (job.status === 'packed') {
-                node('p', '已打包 · ' + job.packedByName, card);
-                ticks.forEach(tick => { tick.checked = tick.disabled = true; });
-                continue;
-            }
-            const label = node('label', '选取 1–3 张打包照片', card);
-            const photos = node('input', '', label);
-            photos.type = 'file';
-            photos.accept = 'image/*';
-            photos.multiple = true;
-            const message = node('p', '', card);
-            message.setAttribute('role', 'status');
-            button('上传照片并完成打包', card, async event => {
-                const submit = event.currentTarget;
-                if (ticks.some(tick => !tick.checked)) { message.textContent = '请先勾选全部物料。'; return; }
-                submit.disabled = true;
-                try {
-                    const files = [...photos.files];
-                    const photo = await packingPhoto(files);
-                    if (auth.currentUser?.uid !== user.uid) throw Error('登录账号已变更。');
-                    await dbSdk.updateDoc(doc.ref, {
-                        status: 'packed', photo, photoCount: files.length,
-                        packedByName: access.name, packedByUid: user.uid, packedAt: dbSdk.serverTimestamp()
-                    });
-                    message.textContent = '已提交打包照片。';
-                } catch (error) { message.textContent = error.message; }
-                finally { submit.disabled = false; }
-            });
+    };
+    const stop = dbSdk.onSnapshot(dbSdk.collection(role, 'jobs'), { includeMetadataChanges: true }, snapshot => {
+        if (snapshot.metadata.fromCache) return;
+        empty.hidden = !snapshot.empty;
+        const ids = new Set(snapshot.docs.map(doc => doc.id));
+        for (const [id, entry] of rendered) {
+            if (ids.has(id)) continue;
+            entry.dispose();
+            entry.card.remove();
+            rendered.delete(id);
         }
-    }, () => { list.replaceChildren(); status.textContent = '无法读取分配的订单，请确认打包权限。'; });
+        for (const doc of snapshot.docs) {
+            if (doc.metadata.hasPendingWrites) continue;
+            const previous = rendered.get(doc.id);
+            const { assignmentId, status } = doc.data();
+            if (previous?.assignmentId === assignmentId && previous?.status === status) continue;
+            previous?.dispose();
+            const next = renderPackingJob({ doc, auth, dbSdk, user, access });
+            if (previous) previous.card.replaceWith(next.card);
+            else list.append(next.card);
+            rendered.set(doc.id, { ...next, assignmentId, status });
+        }
+    }, () => { clear(); status.textContent = '无法读取分配的订单，请确认打包权限。'; });
+    return () => { stop(); clear(); };
 }
