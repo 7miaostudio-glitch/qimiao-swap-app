@@ -554,6 +554,36 @@ function savedPackingPhotoCount(trade) {
     return trade?.packingPhoto ? ([2, 3].includes(trade.packingPhotoCount) ? trade.packingPhotoCount : 1) : 0;
 }
 
+function renderPackingReminder(trade, ready) {
+    const reminder = $('packingReminder');
+    const field = $('packingReminderText');
+    const status = $('packingReminderStatus');
+    const copy = $('packingReminderCopy');
+    const id = ready ? trade.id : '';
+    if (reminder.dataset.tradeId !== id) {
+        reminder.dataset.tradeId = id;
+        field.hidden = true;
+        status.textContent = '';
+    }
+    reminder.hidden = !ready;
+    field.value = ready ? '你的互换物料已经打包好啦，请登录 QIMIAO BIGBANG 核对物料、数量和打包照片，有问题请告诉我～\nhttps://script.google.com/macros/s/AKfycbxnFBqRI-3_jK4xg42i1gryAvI5cQzu1yrRNd46-RTay2iqZS4Ktqwt67yAnvBFm2Vf7w/exec' : '';
+    copy.onclick = ready ? async () => {
+        try {
+            await navigator.clipboard.writeText(field.value);
+            if (reminder.dataset.tradeId === id) {
+                field.hidden = true;
+                status.textContent = '提醒已复制。';
+            }
+        } catch {
+            if (reminder.dataset.tradeId === id) {
+                field.hidden = false;
+                field.select();
+                status.textContent = '请长按选中的文字并复制。';
+            }
+        }
+    } : null;
+}
+
 function renderPackingPhotoPanel(trade) {
     const panel = $('packingPhotoPanel');
     const preview = $('packingPhotoPreview');
@@ -563,9 +593,11 @@ function renderPackingPhotoPanel(trade) {
         if (preview.getAttribute('src') !== photo) preview.src = photo;
     } else preview.removeAttribute('src');
     preview.hidden = !photo;
+    const work = trade && packingPhotoWork.get(trade.id);
+    const ready = Boolean(photo && ['已打包','已邮寄','已完成'].includes(trade.status) && !work?.busy && !work?.retry);
+    renderPackingReminder(trade, ready);
     if (!trade) return;
 
-    const work = packingPhotoWork.get(trade.id);
     const count = savedPackingPhotoCount(trade);
     const cancelled = trade.status === '已取消';
     const busy = Boolean(work?.busy);
