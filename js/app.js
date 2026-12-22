@@ -974,6 +974,17 @@ function showPickingTrade() {
     }));
     updateProgress();
     const mark = $('pickingDownloadMark');
+    let packedBy = $('pickingPackedBy');
+    if (!packedBy) {
+        packedBy = document.createElement('span');
+        packedBy.id = 'pickingPackedBy';
+        packedBy.className = 'chip';
+        $('pickingPageTotal').after(packedBy);
+    }
+    packedBy.hidden = !trade?.packedBy;
+    const packedTime = trade?.packedAt ? new Date(trade.packedAt) : null;
+    packedBy.textContent = trade?.packedBy ? '打包人：' + trade.packedBy +
+        (packedTime && Number.isFinite(packedTime.getTime()) ? ' · ' + packedTime.toLocaleString('zh-MY', {timeZone:'Asia/Kuala_Lumpur'}) : '') : '';
     const downloadNote = $('pickingDownloadNote');
     if (downloadNote) {
         downloadNote.hidden = !trade?.pickingListDownloaded;
