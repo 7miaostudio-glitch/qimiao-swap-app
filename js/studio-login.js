@@ -11,6 +11,8 @@ const status = element('studioLoginStatus');
 const signIn = element('studioSignIn');
 const signOut = element('studioSignOut');
 const staffPanel = element('studioStaff');
+const staffHeader = element('studioStaffHeader');
+const staffNav = element('studioStaffNav');
 
 async function resolveStudioAccess(dbSdk, db, user) {
     if (!user.emailVerified || !user.email || !user.providerData.some(item => item.providerId === 'google.com')) {
@@ -86,7 +88,7 @@ async function mountStudioLogin() {
         const request = ++generation;
         stopJobs();
         document.body.classList.remove('studio-owner');
-        staffPanel.hidden = true;
+        staffPanel.hidden = staffHeader.hidden = staffNav.hidden = true;
         element('staffJobs').replaceChildren();
         login.hidden = false;
         const signedIn = Boolean(user && !user.isAnonymous);
@@ -126,10 +128,10 @@ async function mountStudioLogin() {
                 if (request !== generation) return;
                 document.body.classList.add('studio-owner');
             } else {
-                const { mountPackingWorker } = await import('./packing-staff.js?v=staff-exchange-1');
+                const { mountPackingWorker } = await import('./packing-staff.js?v=staff-all-exchanges-1');
                 if (request !== generation) return;
                 stopJobs = mountPackingWorker({ auth, dbSdk, user, ...access });
-                staffPanel.hidden = false;
+                staffPanel.hidden = staffHeader.hidden = staffNav.hidden = false;
             }
             login.hidden = true;
         } catch (error) {

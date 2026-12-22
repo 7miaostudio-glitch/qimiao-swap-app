@@ -102,20 +102,20 @@
         .staff-packing-actions { display:flex; flex-wrap:wrap; gap:8px }
         .staff-packing-actions > div { width: min(100%, 140px) }
         .staff-packing-preview { display:block; max-width:100%; max-height:300px; margin:8px 0; object-fit:contain }
-        #packing .packing-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
-        #packing .packing-filters :is(input,select) { width:100%; min-height:44px }
-        #packing .packing-record-select, #packing .packing-filter-controls { grid-column:1/-1 }
-        #packing .packing-filter-controls { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px }
-        #packing .packing-summary { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px }
-        #packing .packing-summary .chip { margin:0 }
-        #pickingPageItems { list-style:none; padding:0; margin:12px 0 }
-        #pickingPageItems li + li { border-top:1px solid var(--mist) }
-        #pickingPageItems label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; min-height:48px; margin:0; cursor:pointer }
-        #pickingPageItems input { width:20px; height:20px; margin:0 }
-        #pickingPageItems span { overflow-wrap:anywhere }
-        #pickingPageItems b { font-variant-numeric:tabular-nums }
+        :is(#packing,#staffPacking) .packing-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+        :is(#packing,#staffPacking) .packing-filters :is(input,select) { width:100%; min-height:44px }
+        :is(#packing,#staffPacking) .packing-record-select, :is(#packing,#staffPacking) .packing-filter-controls { grid-column:1/-1 }
+        :is(#packing,#staffPacking) .packing-filter-controls { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px }
+        :is(#packing,#staffPacking) .packing-summary { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px }
+        :is(#packing,#staffPacking) .packing-summary .chip { margin:0 }
+        :is(#pickingPageItems,.staff-picking-items) { list-style:none; padding:0; margin:12px 0 }
+        :is(#pickingPageItems,.staff-picking-items) li + li { border-top:1px solid var(--mist) }
+        :is(#pickingPageItems,.staff-picking-items) label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; min-height:48px; margin:0; cursor:pointer }
+        :is(#pickingPageItems,.staff-picking-items) input { width:20px; height:20px; margin:0 }
+        :is(#pickingPageItems,.staff-picking-items) span { overflow-wrap:anywhere }
+        :is(#pickingPageItems,.staff-picking-items) b { font-variant-numeric:tabular-nums }
         #pickingPageCheck { width:100%; min-height:44px }
-        @media(max-width:560px) { #packing .packing-filters { grid-template-columns:1fr } }
+        @media(max-width:560px) { :is(#packing,#staffPacking) .packing-filters { grid-template-columns:1fr } }
     </style>
 </head>
 
@@ -129,8 +129,8 @@
             glow.style.setProperty('--peak', (1.08 + Math.random() * .16).toFixed(2));
         }
     </script>
+    <button id="themeToggle" class="btn alt themeToggle" style="position:fixed;top:16px;right:20px;z-index:10" type="button" onclick="toggleTheme()" aria-label="切换到深色模式" title="切换到深色模式">☀️</button>
     <header class="studio-owner-only">
-        <button id="themeToggle" class="btn alt themeToggle" style="position:fixed;top:16px;right:20px;z-index:10" type="button" onclick="toggleTheme()" aria-label="切换到原始模式" title="切换到原始模式">☀️</button>
         <div class="eyebrow">QIMIAO STUDIO</div>
         <h1>QIMIAO STUDIO 物料交换</h1>
         <p>每一次交换，都是一份小小的快乐 ✨</p>
@@ -153,20 +153,53 @@
             <button id="studioSignOut" class="btn alt" type="button" hidden>退出登录</button>
         </div>
     </main>
-    <main id="studioStaff" class="wrap" hidden>
-        <div class="panel">
-            <div class="eyebrow">QIMIAO STUDIO</div>
-            <h1>打包协作者</h1>
-            <p id="staffStatus" role="status"></p>
-            <div class="staff-packing-actions" aria-label="协作者工作区">
-                <button id="staffPackingTab" class="btn alt" type="button" aria-pressed="true" aria-controls="staffJobs">📦 打包</button>
-                <button id="staffExchangeTab" class="btn alt" type="button" aria-pressed="false" aria-controls="staffExchanges">💌 交换</button>
-                <button id="studioStaffOut" class="btn alt" type="button">退出登录</button>
-            </div>
+    <header id="studioStaffHeader" hidden>
+        <div class="eyebrow">QIMIAO STUDIO</div>
+        <h1>QIMIAO STUDIO 物料交换</h1>
+        <p>每一次交换，都是一份小小的快乐 ✨</p>
+        <p id="staffStatus" role="status"></p>
+        <button id="studioStaffOut" class="btn alt" type="button">退出登录</button>
+        <div class="folderBar" id="staffFolderBar" hidden>
+            <label for="staffFolderFilter">📁 当前演唱会</label>
+            <select id="staffFolderFilter"><option value="">全部演唱会</option></select>
         </div>
-        <div id="staffJobs"></div>
-        <div id="staffExchanges" hidden></div>
+    </header>
+    <main id="studioStaff" class="wrap" hidden>
+        <section id="staffPacking">
+            <div class="sectionTitle"><h2>拣货清单 · Pick List</h2></div>
+            <div class="panel packing-filters">
+                <div><label for="staffPickingSearch">搜索交换记录</label>
+                    <input id="staffPickingSearch" type="search" placeholder="互换名字或编号" autocomplete="off"></div>
+                <div><label for="staffPickingFilterDate">交换日期</label>
+                    <select id="staffPickingFilterDate"><option value="">全部日期</option></select></div>
+                <div><label for="staffPickingFilterMethod">交换方式</label>
+                    <select id="staffPickingFilterMethod"><option value="">全部方式</option><option>场地互换</option><option>邮寄</option></select></div>
+                <div><label for="staffPickingFilterStatus">交换状态</label>
+                    <select id="staffPickingFilterStatus"><option value="">全部状态</option><option>已约定</option><option>已确认</option><option>已打包</option><option>已邮寄</option><option>已完成</option><option>已取消</option></select></div>
+                <div class="packing-filter-controls">
+                    <small id="staffPickingFilterResult" role="status"></small>
+                    <button id="staffPickingFilterClear" class="btn alt" type="button">清除筛选</button>
+                </div>
+                <div class="packing-record-select"><label for="staffPickingTrade">选择交换记录</label>
+                    <select id="staffPickingTrade"></select></div>
+            </div>
+            <div id="staffJobs"></div>
+        </section>
+        <section id="staffExchanges" hidden>
+            <div class="sectionTitle"><h2>交换记录 💌</h2><div class="tradeActions">
+                <button id="staffTradeOrder" class="btn alt" type="button" aria-pressed="false" aria-label="切换名字升序或降序">⇅</button>
+            </div></div>
+            <div class="row" style="margin:8px 0"><label for="staffTradeMethodFilter" style="white-space:nowrap">交换方式筛选</label><select id="staffTradeMethodFilter"><option value="">全部</option><option value="邮寄">📮 邮寄</option><option value="场地互换">🤝 场地互换</option></select></div>
+            <input class="search" id="staffTradeSearch" type="search" placeholder="🔎 搜索互换名字 / 物料">
+            <details class="panel" id="staffTradeDisclosure" open><summary style="font-weight:800;cursor:pointer;padding:8px 0">交换记录名单</summary><div id="staffTradeList" style="margin-top:10px"></div></details>
+        </section>
     </main>
+    <nav id="studioStaffNav" class="tabs" hidden>
+        <div class="tabs-inner">
+            <button id="staffExchangeTab" class="tab" type="button" aria-pressed="false" aria-controls="staffExchanges"><span>💌</span>交换</button>
+            <button id="staffPackingTab" class="tab active" type="button" aria-pressed="true" aria-controls="staffPacking"><span>📦</span>打包</button>
+        </div>
+    </nav>
     <main class="wrap studio-owner-only">
         <section id="home">
             <div class="panel quickStart">
@@ -400,7 +433,8 @@
                 onclick="go('trades')"><span>💌</span>交换</button><button class="tab" data-tab="packing" onclick="go('packing')"><span>📦</span>打包</button><button class="tab" data-tab="orders" onclick="go('orders')"><span>📥</span>订单</button><button class="tab" data-tab="query" onclick="go('query')"><span>🔎</span>查询</button><button class="tab" data-tab="mailing" onclick="go('mailing')"><span>📮</span>邮寄</button><button class="tab" data-tab="report"
                 onclick="go('report')"><span>📊</span>统计</button><button class="tab" data-tab="vipCode" onclick="go('vipCode')"><span>👥</span>互换名字</button></div>
     </nav>
-    <script type="module" src="./js/studio-login.js?v=staff-exchange-1"></script>
+    <script src="./js/studio-display.js?v=1"></script>
+    <script type="module" src="./js/studio-login.js?v=staff-all-exchanges-1"></script>
 </body>
 
 </html>

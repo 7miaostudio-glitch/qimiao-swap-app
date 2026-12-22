@@ -112,6 +112,16 @@ if (!dataApiReady) {
       return parts;
     };
     let session=null, queue=Promise.resolve(), loading=false;
+    let exchangeOverviewWork=Promise.resolve();
+    function scheduleExchangeOverview(s,raw){
+      if(!s.vip||auth.currentUser?.uid!==s.uid)return;
+      const revision=s.revision;
+      exchangeOverviewWork=exchangeOverviewWork.catch(()=>{}).then(async()=>{
+        if(auth.currentUser?.uid!==s.uid||s.revision!==revision)return;
+        const {publishExchangeOverview}=await import('./exchange-overview.js?v=1');
+        await publishExchangeOverview({dbSdk,db:firestore,sourceRef:refs(s.uid).meta,revision,hash,raw});
+      }).catch(error=>console.warn('Staff exchange list sync pending:',error));
+    }
     const refs = uid => ({
       meta:dbSdk.doc(firestore,'users',uid,'appData','snapshot_v2'),
       legacy:dbSdk.doc(firestore,'users',uid,'appData','main'),
@@ -1244,6 +1254,7 @@ if (!dataApiReady) {
       s.vip=enabled;
       s.revision=revision;
       if(remember)await rememberSnapshot(s.uid,raw,digest);
+      scheduleExchangeOverview(s,raw);
     }
     async function saveData(data) {
       if(!session||loading){
@@ -1306,6 +1317,7 @@ if (!dataApiReady) {
         }
         await rememberSnapshot(user.uid,nextRaw,await hash(nextRaw));
         session=s;
+        scheduleExchangeOverview(s,nextRaw);
         window.render();
         if(s.vip){try{await publishCatalogue(s,nextRaw);await refreshRequests();}catch(e){uiStatus('VIP 同步失败：'+e.message);}}
       }finally{
@@ -1320,7 +1332,7 @@ if (!dataApiReady) {
     let stopPackingResults=()=>{};
     let startPackingResults=()=>{};
     try {
-      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=staff-exchange-1');
+      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=staff-all-exchanges-1');
       const packingSyncStatus=document.getElementById('pickingStaffSync');
       const showPackingSync=message=>{
         packingSyncStatus.textContent=message;

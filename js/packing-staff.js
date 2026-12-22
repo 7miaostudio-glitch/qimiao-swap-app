@@ -1,3 +1,4 @@
+import { watchExchangeOverview } from './exchange-overview.js?v=1';
 import { downloadPickingPdf } from './picking-pdf.js?v=a6-1';
 
 import { packingPhotoMaxBytes, preparePackingPhotos } from './packing-photo.js?v=1';
@@ -288,34 +289,42 @@ function renderPackingJob({ doc, auth, dbSdk, user, access }) {
     let job = doc.data();
     const completed = job.status === 'packed';
     const card = node('article');
-    card.className = 'panel';
-    node('h2', job.name, card);
-    const info = node('p', '', card);
-    const printBadge = node('p', '', card);
+    card.className = 'panel packing-checklist';
+    const summary = node('div', '', card);
+    summary.className = 'packing-summary';
+    const total = job.lines.reduce((count, item) => count + item.qty, 0);
+    node('strong', job.lines.length + ' 款 · 共 ' + total + ' 件', summary);
+    const progress = node('span', '', summary);
+    progress.className = 'chip';
+    const printBadge = node('span', '', summary);
     printBadge.className = 'chip';
     printBadge.setAttribute('role', 'status');
+    const info = node('p', '', card);
+    info.className = 'muted';
     const thumbs = [];
-    const progress = node('p', '', card);
     progress.setAttribute('role', 'status');
     const items = node('ul', '', card);
+    items.className = 'staff-picking-items';
     const ticks = job.lines.map(item => {
         const label = node('label', '', node('li', '', items));
         label.className = 'checkrow';
         const tick = node('input', '', label);
         tick.type = 'checkbox';
         tick.checked = tick.disabled = completed;
-        const thumbnail = node('img', '', label);
+        const description = node('span', '', label);
+        description.style.cssText = 'display:flex;align-items:center;gap:8px';
+        const thumbnail = node('img', '', description);
         thumbnail.width = thumbnail.height = 48;
         thumbnail.style.objectFit = 'contain';
         thumbnail.alt = '';
         thumbnail.loading = 'lazy';
         thumbs.push(thumbnail);
-        label.append(item.name + ' × ' + item.qty);
+        node('span', item.name, description);
+        node('b', '× ' + item.qty, label);
         return tick;
     });
     const showProgress = () => {
         const picked = ticks.reduce((count, tick, index) => count + (tick.checked ? job.lines[index].qty : 0), 0);
-        const total = job.lines.reduce((count, item) => count + item.qty, 0);
         progress.textContent = '已拣 ' + picked + ' / ' + total + ' 件';
     };
     ticks.forEach(tick => { tick.onchange = showProgress; });
@@ -365,9 +374,12 @@ function renderPackingJob({ doc, auth, dbSdk, user, access }) {
         }
     });
 
-    const sop = node('fieldset', '', card);
+    download.style.cssText = 'width:100%;min-height:44px;margin-bottom:8px';
+    const sop = node('details', '', card);
     sop.className = 'fieldGroup';
-    node('legend', '打包 SOP', sop);
+    const sopSummary = node('summary', completed ? '查看打包照片' : '📷 打包好，上传照片', sop);
+    sopSummary.className = 'btn';
+    sopSummary.style.cssText = 'cursor:pointer;width:100%;min-height:44px;text-align:center';
     if (completed) {
         node('p', '已打包 · ' + job.packedByName + ' · 已提交 ' + job.photoCount + ' 张照片', sop);
         if (typeof job.photo === 'string' && photoPattern.test(job.photo)) {
@@ -472,18 +484,41 @@ function renderPackingJob({ doc, auth, dbSdk, user, access }) {
 }
 
 function displayExchangeDate(value) {
-    return String(value || '').replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1');
+    return window.formatDate(value);
 }
 
 export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
-    const status = document.getElementById('staffStatus');
-    const list = document.getElementById('staffJobs');
-    const exchanges = document.getElementById('staffExchanges');
-    const packingTab = document.getElementById('staffPackingTab');
-    const exchangeTab = document.getElementById('staffExchangeTab');
+    const element = id => document.getElementById(id);
+    const status = element('staffStatus');
+    const packing = element('staffPacking');
+    const list = element('staffJobs');
+    const exchanges = element('staffExchanges');
+    const tradeList = element('staffTradeList');
+    const packingTab = element('staffPackingTab');
+    const exchangeTab = element('staffExchangeTab');
+    const folder = element('staffFolderFilter');
+    const tradeSearch = element('staffTradeSearch');
+    const tradeMethod = element('staffTradeMethodFilter');
+    const sort = element('staffTradeOrder');
+    const packingName = element('staffPickingSearch');
+    const packingDate = element('staffPickingFilterDate');
+    const packingMethod = element('staffPickingFilterMethod');
+    const packingStatus = element('staffPickingFilterStatus');
+    const packingSelect = element('staffPickingTrade');
+    const packingResult = element('staffPickingFilterResult');
+
+    let rows = null;
+    let rowsById = new Map();
+    let overviewError = '';
+    let descending = false;
+    const assigned = new Map();
+    const cards = new Map();
+    const normalize = value => String(value || '').normalize('NFKC').toLowerCase();
     const selectPage = exchange => {
-        list.hidden = exchange;
+        packing.hidden = exchange;
         exchanges.hidden = !exchange;
+        packingTab.classList.toggle('active', !exchange);
+        exchangeTab.classList.toggle('active', exchange);
         packingTab.setAttribute('aria-pressed', String(!exchange));
         exchangeTab.setAttribute('aria-pressed', String(exchange));
     };
@@ -491,42 +526,126 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
     exchangeTab.onclick = () => selectPage(true);
     selectPage(false);
     status.textContent = access.name;
+    element('staffFolderBar').hidden = !access.viewAllExchanges;
     const empty = node('p', '暂无分配给你的打包单。', list);
-    empty.hidden = true;
-    const rendered = new Map();
-    const clear = () => {
-        for (const entry of rendered.values()) entry.dispose();
-        rendered.clear();
-        list.replaceChildren();
-        exchanges.replaceChildren();
+
+    const showPacking = () => {
+        const id = packingSelect.value;
+        for (const [jobId, entry] of cards) entry.card.hidden = jobId !== id;
+        empty.hidden = Boolean(id);
+        empty.textContent = assigned.size ? '没有符合条件的打包单。' : '暂无分配给你的打包单。';
     };
-    const stop = dbSdk.onSnapshot(dbSdk.collection(role, 'jobs'), { includeMetadataChanges: true }, snapshot => {
+
+    const renderPacking = () => {
+        const original = packingSelect.value;
+        const source = [...assigned].filter(([, job]) => !folder.value || job.folderId === folder.value);
+        const date = packingDate.value;
+        const dates = [...new Set(source.map(([, job]) => job.date).filter(Boolean))].sort();
+        packingDate.replaceChildren(new Option('全部日期', ''), ...dates.map(value => new Option(displayExchangeDate(value), value)));
+        packingDate.value = dates.includes(date) ? date : '';
+        const query = normalize(packingName.value.trim());
+        const options = source.filter(([, job]) => (!query || normalize(job.name).includes(query)) &&
+            (!packingDate.value || job.date === packingDate.value) &&
+            (!packingMethod.value || job.method === packingMethod.value) &&
+            (!packingStatus.value || job.status === packingStatus.value));
+        packingSelect.replaceChildren(new Option(options.length ? '请选择交换记录' : '没有符合的交换记录', ''), ...options.map(([id, job]) =>
+            new Option([job.name, displayExchangeDate(job.date), job.status, job.downloaded && '✓ 拣货单已下载'].filter(Boolean).join(' · '), id)));
+        packingSelect.value = options.some(([id]) => id === original) ? original : options[0]?.[0] || '';
+        packingResult.textContent = '符合条件：' + options.length + ' 笔';
+        showPacking();
+    };
+    const itemText = items => items.map(item => item.name + ' × ' + item.qty).join('、') || '无';
+    const renderExchanges = () => {
+        tradeList.replaceChildren();
+        const values = access.viewAllExchanges ? rows : [...assigned.values()];
+        if (values === null || overviewError) {
+            node('p', overviewError || '等待 Owner 同步交换记录。', tradeList).className = 'muted';
+            return;
+        }
+        const query = normalize(tradeSearch.value.trim());
+        const visible = values.filter(row => (!folder.value || row.folderId === folder.value) &&
+            (!tradeMethod.value || row.method === tradeMethod.value) &&
+            (!query || normalize([row.name, ...row.give.map(item => item.name), ...row.receive.map(item => item.name)].join(' ')).includes(query)));
+        visible.sort((a, b) => (descending ? -1 : 1) * a.name.localeCompare(b.name, 'zh'));
+        for (const row of visible) {
+            const packedJob = assigned.get(row.id);
+            const card = node('article', '', tradeList);
+            card.className = 'item' + (row.status === '已完成' ? ' field-complete' : row.status === '已取消' ? ' field-cancelled' : '');
+            const main = node('div', '', card);
+            main.className = 'main';
+            const heading = node('strong', row.name || '未填写对象', main);
+            const state = packedJob?.status === '已打包' && ['已约定','已确认'].includes(row.status) ? packedJob.status : row.status;
+            heading.append(' ');
+            const badge = node('span', state, heading);
+            badge.className = 'pill' + (state === '已完成' ? ' status-complete' : state === '已取消' ? ' status-cancelled' : '');
+            node('div', [row.folder, row.method, displayExchangeDate(row.date)].filter(Boolean).join(' · '), main).className = 'muted';
+            node('div', '送出：' + itemText(row.give), main).className = 'qty';
+            node('div', '收到：' + itemText(row.receive), main).className = 'qty';
+            if (row.downloaded || packedJob?.downloaded) node('span', '✓ 拣货单已下载', main).className = 'chip';
+            if (packedJob) button('打包', card, () => {
+                if (folder.value && folder.value !== packedJob.folderId) folder.value = '';
+                packingName.value = packingDate.value = packingMethod.value = packingStatus.value = '';
+                selectPage(false);
+                renderPacking();
+                packingSelect.value = row.id;
+                showPacking();
+                cards.get(row.id)?.card.scrollIntoView({ block: 'start' });
+            });
+        }
+        if (!visible.length) node('p', '没有符合条件的交换记录。', tradeList).className = 'muted';
+    };
+    const refreshFilters = () => {
+        const previous = folder.value;
+        const options = new Map((rows || []).map(row => [row.folderId, row.folder]).filter(([id, label]) => id && label));
+        folder.replaceChildren(new Option('全部演唱会', ''), ...[...options].map(([id, label]) => new Option(label, id)));
+        folder.value = options.has(previous) ? previous : '';
+        renderExchanges();
+        renderPacking();
+    };
+
+    tradeSearch.oninput = tradeMethod.onchange = () => {
+        element('staffTradeDisclosure').open = true;
+        renderExchanges();
+    };
+    sort.onclick = () => {
+        descending = !descending;
+        sort.setAttribute('aria-pressed', String(descending));
+        renderExchanges();
+    };
+    folder.onchange = () => { renderExchanges(); renderPacking(); };
+    packingName.oninput = packingDate.onchange = packingMethod.onchange = packingStatus.onchange = renderPacking;
+    packingSelect.onchange = showPacking;
+    element('staffPickingFilterClear').onclick = () => {
+        packingName.value = packingDate.value = packingMethod.value = packingStatus.value = '';
+        renderPacking();
+    };
+    const clearJobs = () => {
+        for (const entry of cards.values()) { entry.dispose(); entry.card.remove(); }
+        assigned.clear();
+        cards.clear();
+        renderPacking();
+        renderExchanges();
+    };
+    const stopJobs = dbSdk.onSnapshot(dbSdk.collection(role, 'jobs'), { includeMetadataChanges: true }, snapshot => {
         if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
-        empty.hidden = !snapshot.empty;
-        exchanges.replaceChildren();
-        if (snapshot.empty) node('p', '暂无分配给你的交换记录。', exchanges);
         const ids = new Set(snapshot.docs.map(doc => doc.id));
-        for (const [id, entry] of rendered) {
+        for (const [id, entry] of cards) {
             if (ids.has(id)) continue;
             entry.dispose();
             entry.card.remove();
-            rendered.delete(id);
+            cards.delete(id);
+            assigned.delete(id);
         }
         for (const doc of snapshot.docs) {
-            if (doc.metadata.hasPendingWrites) continue;
-            const previous = rendered.get(doc.id);
+            const previous = cards.get(doc.id);
             const job = doc.data();
             const { assignmentId, status } = job;
-            const summary = node('article', '', exchanges);
-            summary.className = 'panel';
-            node('h2', job.name, summary);
-            node('p', [displayExchangeDate(job.exchange?.date), job.exchange?.method, status === 'packed' ? '已打包' : '待打包',
-                job.pickingListDownloaded && '✓ 拣货单已下载'].filter(Boolean).join(' · '), summary);
-            const itemList = node('ul', '', summary);
-            job.lines.forEach(item => node('li', item.name + ' × ' + item.qty, itemList));
-            button('打开打包 SOP', summary, () => {
-                selectPage(false);
-                rendered.get(doc.id)?.card.scrollIntoView({ block: 'start' });
+            const record = rowsById.get(doc.id);
+            assigned.set(doc.id, {
+                id: doc.id, folderId: record?.folderId || JSON.parse(job.plan)[0], folder: record?.folder,
+                name: job.name, date: job.exchange?.date || record?.date, method: job.exchange?.method || record?.method,
+                status: status === 'packed' ? '已打包' : record?.status || '已约定',
+                give: job.lines, receive: record?.receive || [], downloaded: Boolean(job.pickingListDownloaded || record?.downloaded)
             });
             if (previous?.assignmentId === assignmentId && previous?.status === status) {
                 previous.update(job);
@@ -536,8 +655,28 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
             const next = renderPackingJob({ doc, auth, dbSdk, user, access });
             if (previous) previous.card.replaceWith(next.card);
             else list.append(next.card);
-            rendered.set(doc.id, { ...next, assignmentId, status });
+            cards.set(doc.id, { ...next, assignmentId, status });
         }
-    }, () => { clear(); status.textContent = '无法读取分配的订单，请确认打包权限。'; });
-    return () => { stop(); clear(); };
+        renderPacking();
+        renderExchanges();
+    }, () => { clearJobs(); status.textContent = '无法读取分配的订单，请确认打包权限。'; });
+    const stopOverview = !access.viewAllExchanges ? () => {} : watchExchangeOverview({
+        dbSdk, role,
+        onRows: current => {
+            rows = current;
+            rowsById = new Map((current || []).map(row => [row.id, row]));
+            overviewError = '';
+            for (const [id, job] of assigned) {
+                const record = rowsById.get(id);
+                if (record) Object.assign(job, { folderId: record.folderId, folder: record.folder,
+                    date: record.date, method: record.method, receive: record.receive,
+                    status: job.status === '已打包' ? job.status : record.status });
+            }
+            refreshFilters();
+        },
+        onError: error => { rows = null; rowsById.clear(); overviewError = error; renderExchanges(); }
+    });
+    renderExchanges();
+    renderPacking();
+    return () => { stopJobs(); stopOverview(); rows = null; clearJobs(); list.replaceChildren(); tradeList.replaceChildren(); };
 }
