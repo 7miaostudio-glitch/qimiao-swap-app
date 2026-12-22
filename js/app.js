@@ -566,21 +566,44 @@ function renderPackingReminder(trade, ready) {
         status.textContent = '';
     }
     reminder.hidden = !ready;
+    const copiedAt = ready && trade.packingReminderCopiedAt && new Date(trade.packingReminderCopiedAt);
+    status.textContent = copiedAt && !Number.isNaN(copiedAt.getTime())
+        ? '✓ 提醒已复制 · ' + copiedAt.toLocaleString('zh-MY', {
+            timeZone: 'Asia/Kuala_Lumpur', day: '2-digit', month: '2-digit', year: 'numeric',
+            hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+        }) : '';
     field.value = ready ? '你的互换物料已经打包好啦，请登录 QIMIAO BIGBANG 核对物料、数量和打包照片，有问题请告诉我～\nhttps://script.google.com/macros/s/AKfycbxnFBqRI-3_jK4xg42i1gryAvI5cQzu1yrRNd46-RTay2iqZS4Ktqwt67yAnvBFm2Vf7w/exec' : '';
+    const recordCopy = () => {
+        const record = db.trades.find(row => row.id === id);
+        if (!record) { alert('提醒已复制，但找不到原记录，无法保存时间。'); return; }
+        const previous = record.packingReminderCopiedAt;
+        record.packingReminderCopiedAt = new Date().toISOString();
+        if (!persist()) {
+            if (previous === undefined) delete record.packingReminderCopiedAt;
+            else record.packingReminderCopiedAt = previous;
+            alert('提醒已复制，但复制时间未保存。');
+            return;
+        }
+        if (reminder.dataset.tradeId === id) field.hidden = true;
+        alert('提醒已复制，并已记录复制时间。');
+    };
+    field.oncopy = ready ? () => {
+        if (field.selectionStart === 0 && field.selectionEnd === field.value.length) {
+            setTimeout(recordCopy, 0);
+        }
+    } : null;
     copy.onclick = ready ? async () => {
         try {
             await navigator.clipboard.writeText(field.value);
-            if (reminder.dataset.tradeId === id) {
-                field.hidden = true;
-                status.textContent = '提醒已复制。';
-            }
         } catch {
             if (reminder.dataset.tradeId === id) {
                 field.hidden = false;
                 field.select();
                 status.textContent = '请长按选中的文字并复制。';
             }
+            return;
         }
+        recordCopy();
     } : null;
 }
 
