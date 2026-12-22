@@ -118,7 +118,7 @@ if (!dataApiReady) {
       const revision=s.revision;
       exchangeOverviewWork=exchangeOverviewWork.catch(()=>{}).then(async()=>{
         if(auth.currentUser?.uid!==s.uid||s.revision!==revision)return;
-        const {refreshAssignedPackingJobs}=await import('./packing-staff.js?v=admin-pack-label-1');
+        const {refreshAssignedPackingJobs}=await import('./packing-staff.js?v=admin-pack-list-1');
         try {
           await refreshAssignedPackingJobs({dbSdk,firestore,sourceRef:refs(s.uid).meta,revision,data:JSON.parse(raw)});
         } catch(error) {
@@ -1328,6 +1328,7 @@ if (!dataApiReady) {
         if(s.vip){try{await publishCatalogue(s,nextRaw);await refreshRequests();}catch(e){uiStatus('VIP 同步失败：'+e.message);}}
       }finally{
         loading=false;
+        void refreshPackingStaff();
         if(session?.vip){
           startAutoReceived(session);
           startPackingResults(session);
@@ -1337,8 +1338,9 @@ if (!dataApiReady) {
 
     let stopPackingResults=()=>{};
     let startPackingResults=()=>{};
+    let refreshPackingStaff=()=>{};
     try {
-      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=admin-pack-label-1');
+      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=admin-pack-list-1');
       const packingSyncStatus=document.getElementById('pickingStaffSync');
       const showPackingSync=message=>{
         packingSyncStatus.textContent=message;
@@ -1380,7 +1382,13 @@ if (!dataApiReady) {
         assertSession(session);
         if(auth.currentUser.isAnonymous||!session.vip)throw Error('请先连接 STUDIO 管理员账号。');
       };
-      mountPackingOwner({dbSdk,firestore,owner,getData:()=>window.getAppDb(),importResult});
+      refreshPackingStaff=mountPackingOwner({
+        dbSdk,firestore,owner,getData:()=>window.getAppDb(),importResult,
+        canReadStaff:async()=>{
+          await auth.authStateReady();
+          if(!ownerUid||auth.currentUser?.uid!==ownerUid)throw Error('请用 Owner 的 Google 账号登录。');
+        }
+      })||refreshPackingStaff;
       startPackingResults=s=>{
         stopPackingResults();
         stopPackingResults=watchPackingResults({

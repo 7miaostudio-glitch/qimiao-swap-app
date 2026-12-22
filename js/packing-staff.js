@@ -166,7 +166,7 @@ export function applyPackingResult(data, id, job) {
     return true;
 }
 
-export function mountPackingOwner({ dbSdk, firestore, owner, getData, importResult }) {
+export function mountPackingOwner({ dbSdk, firestore, owner, canReadStaff, getData, importResult }) {
     const section = document.getElementById('packing');
     if (!section) return;
     const panel = node('details', '', section);
@@ -176,6 +176,7 @@ export function mountPackingOwner({ dbSdk, firestore, owner, getData, importResu
     feedback.setAttribute('role', 'status');
     const staff = node('select', '', panel);
     staff.setAttribute('aria-label', '选择 ADMIN PACK');
+    staff.disabled = true;
     const actions = node('div', '', panel);
     actions.className = 'row';
     actions.style.flexWrap = 'wrap';
@@ -188,15 +189,31 @@ export function mountPackingOwner({ dbSdk, firestore, owner, getData, importResu
         catch (error) { feedback.textContent = error.message || '操作失败。'; }
         finally { for (const control of actions.querySelectorAll('button')) control.disabled = false; }
     };
+    let refreshId = 0;
     const refresh = async () => {
+        const id = ++refreshId;
         const previous = staff.value;
-        const snapshot = await dbSdk.getDocsFromServer(roles);
-        staff.replaceChildren(...snapshot.docs.filter(doc => doc.data().active === true).map(doc =>
-            new Option(doc.data().name, doc.id)));
-        if ([...staff.options].some(option => option.value === previous)) staff.value = previous;
-        feedback.textContent = staff.options.length ? '选中拣货单后可分配。' : '暂无启用的打包协作者。';
+        staff.disabled = true;
+        feedback.textContent = '正在载入 ADMIN PACK…';
+        try {
+            await canReadStaff();
+            const snapshot = await dbSdk.getDocsFromServer(roles);
+            if (id !== refreshId) return;
+            staff.replaceChildren(...snapshot.docs.filter(doc => doc.data().active === true).map(doc =>
+                new Option(doc.data().name, doc.id)));
+            if ([...staff.options].some(option => option.value === previous)) staff.value = previous;
+            if (!staff.options.length) feedback.textContent = '暂无启用的 ADMIN PACK。';
+            else {
+                try { owner(); feedback.textContent = '选中拣货单后可分配。'; }
+                catch { feedback.textContent = '名单已载入。请先在首页点「重新同步」，再分配拣货单。'; }
+            }
+        } catch (error) {
+            if (id === refreshId) feedback.textContent = error.message || '无法载入 ADMIN PACK。';
+        } finally {
+            if (id === refreshId) staff.disabled = !staff.options.length;
+        }
     };
-    panel.addEventListener('toggle', () => { if (panel.open) void run(refresh); });
+    panel.addEventListener('toggle', () => { if (panel.open) void refresh(); });
     button('分配当前拣货单', actions, () => run(async () => {
         const email = staff.value;
         const id = document.getElementById('pickingTrade').value;
@@ -251,6 +268,7 @@ export function mountPackingOwner({ dbSdk, firestore, owner, getData, importResu
     link.href = './';
     link.target = '_blank';
     link.rel = 'noopener';
+    return refresh;
 }
 
 export function watchPackingResults({ dbSdk, firestore, getData, importResult, onError, ready }) {
