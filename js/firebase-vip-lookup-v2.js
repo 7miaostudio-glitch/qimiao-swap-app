@@ -1320,7 +1320,7 @@ if (!dataApiReady) {
     let stopPackingResults=()=>{};
     let startPackingResults=()=>{};
     try {
-      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=owner-packing-sync-1');
+      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=staff-exchange-1');
       const packingSyncStatus=document.getElementById('pickingStaffSync');
       const showPackingSync=message=>{
         packingSyncStatus.textContent=message;
@@ -1334,7 +1334,9 @@ if (!dataApiReady) {
         const raw=encode(window.getAppDb());
         if(await hash(raw)!==localStorage.getItem(markerKey(s.uid)))throw Error('请先同步本机资料。');
         const data=JSON.parse(raw);
+        const previous=data.trades.find(trade=>trade.id===id)?.packingStaffJobId;
         if(!applyPackingResult(data,id,job))return;
+        const packed=data.trades.find(trade=>trade.id===id)?.packingStaffJobId!==previous;
         const next=encode(data);
         if(encode(window.getAppDb())!==raw)throw Error('本机资料已变更，请重试。');
         await writeSnapshot(s,next,null,false);
@@ -1344,6 +1346,10 @@ if (!dataApiReady) {
         window.setAppDb(data);
         await rememberSnapshot(s.uid,next,await hash(next));
         window.render();
+        if(!packed){
+          showPackingSync('协作者的拣货单已下载标记已同步到 STUDIO。');
+          return;
+        }
         showPackingSync('协作者的打包状态和照片已同步到 STUDIO。');
         try {
           await publishCatalogue(s,next);
@@ -1360,7 +1366,7 @@ if (!dataApiReady) {
       startPackingResults=s=>{
         stopPackingResults();
         stopPackingResults=watchPackingResults({
-          dbSdk,firestore,
+          dbSdk,firestore,getData:()=>window.getAppDb(),
           ready:()=>session!==s || (!loading&&!receivedFormOpen()),
           importResult:(id,job)=>session===s?importResult(id,job,s):Promise.resolve(),
           onError:error=>{

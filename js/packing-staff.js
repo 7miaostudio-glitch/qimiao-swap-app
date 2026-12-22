@@ -4,6 +4,7 @@ import { packingPhotoMaxBytes, preparePackingPhotos } from './packing-photo.js?v
 
 const collectionName = 'packingStaff';
 const photoPattern = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
+const stockPhotoPattern = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 function node(tag, text, parent) {
     const element = document.createElement(tag);
@@ -35,20 +36,95 @@ function jobSummary(trade, data) {
     return { name, lines, plan: JSON.stringify([trade.folderId, name, [...totals], lines]) };
 }
 
+function downloadKey(job) {
+    const timestamp = job.pickingListDownloadedAt;
+    return job.pickingListDownloaded && Number.isSafeInteger(timestamp?.seconds) && Number.isInteger(timestamp?.nanoseconds)
+        ? [job.assignmentId, timestamp.seconds, timestamp.nanoseconds].join(':') : '';
+}
+
+async function exchangeDetails(trade, data, job) {
+    const stock = new Map(data.stocks.map(item => [item.id, item]));
+    const quantities = JSON.parse(job.plan)[2];
+    const maxPhotoLength = Math.min(18000, Math.floor(600000 / quantities.length));
+    const photos = [];
+    for (const [id] of quantities) {
+        const source = stock.get(id)?.photo || '';
+        if (!stockPhotoPattern.test(source)) {
+            photos.push('');
+            continue;
+        }
+        if (source.length <= maxPhotoLength) {
+            photos.push(source);
+            continue;
+        }
+        let thumbnail = '';
+        try {
+            const image = new Image();
+            image.src = source;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            for (const size of [240, 160, 96, 48]) {
+                const scale = Math.min(1, size / Math.max(image.naturalWidth, image.naturalHeight));
+                canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+                canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+                context.fillStyle = '#fff';
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                const output = canvas.toDataURL('image/jpeg', 0.72);
+                if (output.length <= maxPhotoLength && photoPattern.test(output)) {
+                    thumbnail = output;
+                    break;
+                }
+            }
+        } catch (error) {
+            console.warn('Could not prepare an assigned item picture:', error);
+        }
+        photos.push(thumbnail);
+    }
+    return { date: String(trade.date || '').slice(0, 80), method: String(trade.method || '邮寄').slice(0, 80), photos };
+}
+
+async function attachExchangeDetails({ dbSdk, firestore, getData }, doc, job) {
+    const data = getData();
+    const trade = data.trades.find(row => row.id === doc.id);
+    if (!trade || trade.status === '已取消' || jobSummary(trade, data).plan !== job.plan) return;
+    const exchange = await exchangeDetails(trade, data, job);
+    await dbSdk.runTransaction(firestore, async transaction => {
+        const current = (await transaction.get(doc.ref)).data();
+        if (current?.assignmentId === job.assignmentId && !current.exchange) transaction.update(doc.ref, { exchange });
+    });
+}
+
 export function applyPackingResult(data, id, job) {
     const trade = data.trades.find(record => record.id === id);
-    if (!trade || job.status !== 'packed' || !job.packedAt?.toDate || !job.packedByName ||
-        !job.packedByUid || !Number.isInteger(job.photoCount) || job.photoCount < 1 ||
-        job.photoCount > 3 || typeof job.photo !== 'string' || job.photo.length > 32000 ||
-        !photoPattern.test(job.photo)) throw Error('打包结果不完整。');
-    if (trade.packingStaffJobId === job.assignmentId) return false;
-    if (['已取消','已完成','已邮寄','已打包'].includes(trade.status) || trade.packingPhoto ||
-        jobSummary(trade, data).plan !== job.plan) throw Error('交换记录已改动，请先核对打包结果。');
-    Object.assign(trade, {
-        status: '已打包', packingPhoto: job.photo, packingPhotoCount: job.photoCount,
-        packedBy: job.packedByName, packedByUid: job.packedByUid,
-        packedAt: job.packedAt.toDate().toISOString(), packingStaffJobId: job.assignmentId
-    });
+    if (!trade) throw Error('找不到对应的交换记录。');
+    const marker = downloadKey(job);
+    const [previousAssignment, previousSeconds, previousNanoseconds] = (trade.pickingStaffDownloadKey || '').split(':');
+    const stamp = job.pickingListDownloadedAt;
+    const markDownloaded = marker && (previousAssignment !== job.assignmentId || stamp.seconds > Number(previousSeconds) ||
+        (stamp.seconds === Number(previousSeconds) && stamp.nanoseconds > Number(previousNanoseconds)));
+    const markPacked = job.status === 'packed' && trade.packingStaffJobId !== job.assignmentId;
+    if (!markDownloaded && !markPacked) return false;
+    if (jobSummary(trade, data).plan !== job.plan) throw Error('交换记录已改动，请先核对打包结果。');
+
+    if (markPacked) {
+        if (!job.packedAt?.toDate || !job.packedByName || !job.packedByUid || !Number.isInteger(job.photoCount) ||
+            job.photoCount < 1 || job.photoCount > 3 || typeof job.photo !== 'string' || job.photo.length > 32000 ||
+            !photoPattern.test(job.photo)) throw Error('打包结果不完整。');
+        if (['已取消','已完成','已邮寄','已打包'].includes(trade.status) || trade.packingPhoto) {
+            throw Error('交换记录已改动，请先核对打包结果。');
+        }
+        Object.assign(trade, {
+            status: '已打包', packingPhoto: job.photo, packingPhotoCount: job.photoCount,
+            packedBy: job.packedByName, packedByUid: job.packedByUid,
+            packedAt: job.packedAt.toDate().toISOString(), packingStaffJobId: job.assignmentId
+        });
+    }
+    if (markDownloaded) {
+        trade.pickingListDownloaded = true;
+        trade.pickingStaffDownloadKey = marker;
+    }
     return true;
 }
 
@@ -92,12 +168,18 @@ export function mountPackingOwner({ dbSdk, firestore, owner, getData, importResu
             throw Error('请选择一笔待打包的交换记录和协作者。');
         }
         const job = jobSummary(trade, data);
+        const exchange = await exchangeDetails(trade, data, job);
+        const current = getData();
+        const sameTrade = current.trades.find(row => row.id === id);
+        if (!sameTrade || ['已取消','已完成','已邮寄','已打包'].includes(sameTrade.status) || jobSummary(sameTrade, current).plan !== job.plan) {
+            throw Error('交换记录已改动，请重新选择后再分配。');
+        }
         const ref = dbSdk.doc(jobs(email), id);
         await dbSdk.runTransaction(firestore, async tx => {
             const [assignment, role] = await Promise.all([tx.get(ref), tx.get(dbSdk.doc(roles, email))]);
             if (role.data()?.active !== true) throw Error('该协作者已停用。');
             if (assignment.exists()) throw Error('这笔订单已分配给该协作者。');
-            tx.set(ref, { ...job, assignmentId: crypto.randomUUID(), status: 'assigned', assignedAt: dbSdk.serverTimestamp() });
+            tx.set(ref, { ...job, exchange, assignmentId: crypto.randomUUID(), status: 'assigned', assignedAt: dbSdk.serverTimestamp() });
         });
         feedback.textContent = '已分配给 ' + staff.selectedOptions[0].textContent + '。';
     }));
@@ -133,11 +215,12 @@ export function mountPackingOwner({ dbSdk, firestore, owner, getData, importResu
     link.rel = 'noopener';
 }
 
-export function watchPackingResults({ dbSdk, firestore, importResult, onError, ready }) {
+export function watchPackingResults({ dbSdk, firestore, getData, importResult, onError, ready }) {
     const roles = dbSdk.collection(firestore, collectionName);
     const stops = new Map();
     const submitted = new Map();
     const seen = new Set();
+    const projections = new Set();
     let stopped = false;
     let timer;
     const process = () => {
@@ -171,12 +254,20 @@ export function watchPackingResults({ dbSdk, firestore, importResult, onError, r
         for (const role of snapshot.docs) {
             if (stops.has(role.id)) continue;
             const jobs = dbSdk.collection(role.ref, 'jobs');
-            const packed = dbSdk.query(jobs, dbSdk.where('status', '==', 'packed'));
-            stops.set(role.id, dbSdk.onSnapshot(packed, { includeMetadataChanges: true }, results => {
-                if (stopped || results.metadata.fromCache) return;
+            stops.set(role.id, dbSdk.onSnapshot(jobs, { includeMetadataChanges: true }, results => {
+                if (stopped || results.metadata.fromCache || results.metadata.hasPendingWrites) return;
                 for (const doc of results.docs) {
                     const job = doc.data();
-                    const key = role.id + '/' + doc.id + '/' + job.assignmentId;
+                    const assignment = role.id + '/' + doc.id + '/' + job.assignmentId;
+                    if (!job.exchange && !projections.has(assignment) && !doc.metadata.hasPendingWrites) {
+                        projections.add(assignment);
+                        void attachExchangeDetails({ dbSdk, firestore, getData }, doc, job).catch(error => {
+                            if (!stopped) onError(error);
+                        });
+                    }
+                    const marker = downloadKey(job);
+                    if (job.status !== 'packed' && !marker) continue;
+                    const key = assignment + '/' + job.status + '/' + marker;
                     if (seen.has(key)) continue;
                     seen.add(key);
                     submitted.set(key, { id: doc.id, job });
@@ -194,11 +285,16 @@ export function watchPackingResults({ dbSdk, firestore, importResult, onError, r
 }
 
 function renderPackingJob({ doc, auth, dbSdk, user, access }) {
-    const job = doc.data();
+    let job = doc.data();
     const completed = job.status === 'packed';
     const card = node('article');
     card.className = 'panel';
     node('h2', job.name, card);
+    const info = node('p', '', card);
+    const printBadge = node('p', '', card);
+    printBadge.className = 'chip';
+    printBadge.setAttribute('role', 'status');
+    const thumbs = [];
     const progress = node('p', '', card);
     progress.setAttribute('role', 'status');
     const items = node('ul', '', card);
@@ -208,6 +304,12 @@ function renderPackingJob({ doc, auth, dbSdk, user, access }) {
         const tick = node('input', '', label);
         tick.type = 'checkbox';
         tick.checked = tick.disabled = completed;
+        const thumbnail = node('img', '', label);
+        thumbnail.width = thumbnail.height = 48;
+        thumbnail.style.objectFit = 'contain';
+        thumbnail.alt = '';
+        thumbnail.loading = 'lazy';
+        thumbs.push(thumbnail);
         label.append(item.name + ' × ' + item.qty);
         return tick;
     });
@@ -220,14 +322,44 @@ function renderPackingJob({ doc, auth, dbSdk, user, access }) {
     showProgress();
     const printStatus = node('p', '', card);
     printStatus.setAttribute('role', 'status');
-    const download = button('下载 A6 拣货单 PDF', card, async () => {
+    let downloadStarted = false;
+    const update = next => {
+        job = next;
+        info.textContent = [displayExchangeDate(job.exchange?.date), job.exchange?.method].filter(Boolean).join(' · ');
+        info.hidden = !info.textContent;
+        printBadge.hidden = !job.pickingListDownloaded;
+        printBadge.textContent = job.pickingListDownloaded ? '✓ 拣货单已下载' : '';
+        thumbs.forEach((thumbnail, index) => {
+            const photo = job.exchange?.photos?.[index];
+            thumbnail.hidden = !stockPhotoPattern.test(photo || '');
+            if (thumbnail.hidden) thumbnail.removeAttribute('src');
+            else if (thumbnail.getAttribute('src') !== photo) thumbnail.src = photo;
+        });
+    };
+    update(job);
+    const download = button('下载 A6 PDF', card, async () => {
         download.disabled = true;
         printStatus.textContent = '';
         try {
-            await downloadPickingPdf(job.name, job.lines);
+            if (!downloadStarted) {
+                const lines = job.lines.map((line, index) => {
+                    const photo = job.exchange?.photos?.[index] || '';
+                    return { ...line, photo: stockPhotoPattern.test(photo) ? photo : '' };
+                });
+                await downloadPickingPdf(job.name, lines);
+                downloadStarted = true;
+            }
+            if (auth.currentUser?.uid !== user.uid) throw Error('登录账号已变更。');
+            await dbSdk.updateDoc(doc.ref, {
+                pickingListDownloaded: true,
+                pickingListDownloadedAt: dbSdk.serverTimestamp()
+            });
+            downloadStarted = false;
+            download.textContent = '下载 A6 PDF';
         } catch (error) {
-            printStatus.textContent = '无法生成拣货单 PDF，请重试。';
-            console.error('Could not generate assigned picking list:', error);
+            printStatus.textContent = downloadStarted ? '已发起 PDF 下载，下载标记待同步。' : '无法生成拣货单 PDF，请重试。';
+            if (downloadStarted) download.textContent = '重试同步下载标记';
+            console.error('Could not finish assigned picking-list download:', error);
         } finally {
             download.disabled = false;
         }
@@ -244,7 +376,7 @@ function renderPackingJob({ doc, auth, dbSdk, user, access }) {
             saved.alt = '已保存的打包照片';
             saved.src = job.photo;
         }
-        return { card, dispose() {} };
+        return { card, update, dispose() {} };
     }
 
     const steps = node('ol', '', sop);
@@ -336,12 +468,28 @@ function renderPackingJob({ doc, auth, dbSdk, user, access }) {
             controls.forEach(control => { control.disabled = false; });
         }
     });
-    return { card, dispose() { active = false; dispose(); } };
+    return { card, update, dispose() { active = false; dispose(); } };
+}
+
+function displayExchangeDate(value) {
+    return String(value || '').replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1');
 }
 
 export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
     const status = document.getElementById('staffStatus');
     const list = document.getElementById('staffJobs');
+    const exchanges = document.getElementById('staffExchanges');
+    const packingTab = document.getElementById('staffPackingTab');
+    const exchangeTab = document.getElementById('staffExchangeTab');
+    const selectPage = exchange => {
+        list.hidden = exchange;
+        exchanges.hidden = !exchange;
+        packingTab.setAttribute('aria-pressed', String(!exchange));
+        exchangeTab.setAttribute('aria-pressed', String(exchange));
+    };
+    packingTab.onclick = () => selectPage(false);
+    exchangeTab.onclick = () => selectPage(true);
+    selectPage(false);
     status.textContent = access.name;
     const empty = node('p', '暂无分配给你的打包单。', list);
     empty.hidden = true;
@@ -350,10 +498,13 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
         for (const entry of rendered.values()) entry.dispose();
         rendered.clear();
         list.replaceChildren();
+        exchanges.replaceChildren();
     };
     const stop = dbSdk.onSnapshot(dbSdk.collection(role, 'jobs'), { includeMetadataChanges: true }, snapshot => {
-        if (snapshot.metadata.fromCache) return;
+        if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
         empty.hidden = !snapshot.empty;
+        exchanges.replaceChildren();
+        if (snapshot.empty) node('p', '暂无分配给你的交换记录。', exchanges);
         const ids = new Set(snapshot.docs.map(doc => doc.id));
         for (const [id, entry] of rendered) {
             if (ids.has(id)) continue;
@@ -364,8 +515,23 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
         for (const doc of snapshot.docs) {
             if (doc.metadata.hasPendingWrites) continue;
             const previous = rendered.get(doc.id);
-            const { assignmentId, status } = doc.data();
-            if (previous?.assignmentId === assignmentId && previous?.status === status) continue;
+            const job = doc.data();
+            const { assignmentId, status } = job;
+            const summary = node('article', '', exchanges);
+            summary.className = 'panel';
+            node('h2', job.name, summary);
+            node('p', [displayExchangeDate(job.exchange?.date), job.exchange?.method, status === 'packed' ? '已打包' : '待打包',
+                job.pickingListDownloaded && '✓ 拣货单已下载'].filter(Boolean).join(' · '), summary);
+            const itemList = node('ul', '', summary);
+            job.lines.forEach(item => node('li', item.name + ' × ' + item.qty, itemList));
+            button('打开打包 SOP', summary, () => {
+                selectPage(false);
+                rendered.get(doc.id)?.card.scrollIntoView({ block: 'start' });
+            });
+            if (previous?.assignmentId === assignmentId && previous?.status === status) {
+                previous.update(job);
+                continue;
+            }
             previous?.dispose();
             const next = renderPackingJob({ doc, auth, dbSdk, user, access });
             if (previous) previous.card.replaceWith(next.card);

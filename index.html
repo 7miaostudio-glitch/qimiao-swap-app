@@ -158,9 +158,14 @@
             <div class="eyebrow">QIMIAO STUDIO</div>
             <h1>打包协作者</h1>
             <p id="staffStatus" role="status"></p>
-            <button id="studioStaffOut" class="btn alt" type="button">退出登录</button>
+            <div class="staff-packing-actions" aria-label="协作者工作区">
+                <button id="staffPackingTab" class="btn alt" type="button" aria-pressed="true" aria-controls="staffJobs">📦 打包</button>
+                <button id="staffExchangeTab" class="btn alt" type="button" aria-pressed="false" aria-controls="staffExchanges">💌 交换</button>
+                <button id="studioStaffOut" class="btn alt" type="button">退出登录</button>
+            </div>
         </div>
         <div id="staffJobs"></div>
+        <div id="staffExchanges" hidden></div>
     </main>
     <main class="wrap studio-owner-only">
         <section id="home">
@@ -395,7 +400,7 @@
                 onclick="go('trades')"><span>💌</span>交换</button><button class="tab" data-tab="packing" onclick="go('packing')"><span>📦</span>打包</button><button class="tab" data-tab="orders" onclick="go('orders')"><span>📥</span>订单</button><button class="tab" data-tab="query" onclick="go('query')"><span>🔎</span>查询</button><button class="tab" data-tab="mailing" onclick="go('mailing')"><span>📮</span>邮寄</button><button class="tab" data-tab="report"
                 onclick="go('report')"><span>📊</span>统计</button><button class="tab" data-tab="vipCode" onclick="go('vipCode')"><span>👥</span>互换名字</button></div>
     </nav>
-    <script type="module" src="./js/studio-login.js?v=owner-packing-sync-1"></script>
+    <script type="module" src="./js/studio-login.js?v=staff-exchange-1"></script>
 </body>
 
 </html>
