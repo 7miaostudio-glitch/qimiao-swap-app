@@ -238,6 +238,7 @@
                 <div class="packing-summary">
                     <strong id="pickingPageTotal"></strong>
                     <span id="pickingProgress" class="chip" role="status" hidden></span>
+                    <span id="pickingAssignmentNote" class="chip" hidden></span>
                     <span id="pickingDownloadNote" class="chip" role="status" hidden></span>
                 </div>
                 <ul id="pickingPageItems"></ul>
@@ -304,7 +305,8 @@
                 </div>
             </div>
             <div id="tradeForm" class="panel hidden">
-                <h2 id="tradeFormTitle">新增交换</h2><input type="hidden" id="tradeId">
+                <h2 id="tradeFormTitle">新增交换</h2>
+                <span id="tradePackingAssignmentNote" class="chip" hidden></span><input type="hidden" id="tradeId">
                 <details id="tradeQuickFill" class="fieldGroup">
                     <summary>📋 粘贴资料，自动填表</summary>
                     <label for="tradeQuickText">每行一项，例如「互换名字：昵称」</label>
@@ -450,7 +452,7 @@
                 onclick="go('report')"><span>📊</span>统计</button><button class="tab" data-tab="vipCode" onclick="go('vipCode')"><span>👥</span>互换名字</button></div>
     </nav>
     <script src="./js/studio-display.js?v=1"></script>
-    <script type="module" src="./js/studio-login.js?v=cloud-read-2"></script>
+    <script type="module" src="./js/studio-login.js?v=assignment-badges-1"></script>
 </body>
 
 </html>

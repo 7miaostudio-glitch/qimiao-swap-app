@@ -7,7 +7,31 @@ function statusFieldClass(status) { return status === '已完成' ? 'field-compl
 
 function go(id) { document.querySelectorAll('.tab[data-tab]').forEach(button => { const active = button.dataset.tab === id; $(button.dataset.tab).classList.toggle('hidden', !active); button.classList.toggle('active', active) }); window.scrollTo(0, 0); render() }
 
-function render() { renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); renderTradeList(); if ($('packing') && !$('packing').classList.contains('hidden')) renderPickingPage(); $('reportList').innerHTML = folderStocks().map(s => { const a = sums(s.id); return `<div class="panel"><strong>${esc(s.name)}</strong><div class="summary" style="margin-top:9px">库存总数：${stockTotal(s.id)}　｜　已交换：${a.done}<br>待完成：${a.pending}　｜　实际剩余：${stockTotal(s.id) - a.done}<br><b>可交换：${stockTotal(s.id) - a.done - a.pending}</b></div></div>` }).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades() }
+let packingAssignments = new Map();
+window.packingAssignees = id => packingAssignments.get(String(id)) || '';
+window.setPackingAssignments = assignments => {
+    packingAssignments = assignments;
+    window.render();
+};
+
+function updateTradePackingAssignment() {
+    const notice = $('tradePackingAssignmentNote');
+    const name = window.packingAssignees($('tradeId').value);
+    notice.textContent = name ? '已分配给 ' + name : '';
+    notice.hidden = !name;
+}
+
+function packingAssignmentLabel(trade) {
+    const staff = trade && window.packingAssignees(trade.id);
+    return staff ? '已分配给 ' + staff : '';
+}
+
+function packingAssignmentBadge(trade) {
+    const label = packingAssignmentLabel(trade);
+    return label ? '<span class="chip">' + esc(label) + '</span>' : '';
+}
+
+function render() { updateTradePackingAssignment(); renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); renderTradeList(); if ($('packing') && !$('packing').classList.contains('hidden')) renderPickingPage(); $('reportList').innerHTML = folderStocks().map(s => { const a = sums(s.id); return `<div class="panel"><strong>${esc(s.name)}</strong><div class="summary" style="margin-top:9px">库存总数：${stockTotal(s.id)}　｜　已交换：${a.done}<br>待完成：${a.pending}　｜　实际剩余：${stockTotal(s.id) - a.done}<br><b>可交换：${stockTotal(s.id) - a.done - a.pending}</b></div></div>` }).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades() }
 
 
 
@@ -31,7 +55,7 @@ function saveOrder() { const id = $('orderId').value, type = $('orderType').valu
 
 function deleteOrder() { const id = $('orderId').value, index = db.orders.findIndex(order => order.id === id); if (index < 0) return; const order = db.orders[index], sale = order.type === 'sale'; if (!confirm(`确定删除这笔${sale ? '销售' : '进货'}记录吗？库存会相应${sale ? '增加' : '减少'}。`)) return; db.orders.splice(index, 1); const stockIds = sale ? saleItems(order).map(item => item.stockId) : [order.stockId]; if (stockIds.some(stockId => stockTotal(stockId) < sums(stockId).done + sums(stockId).pending)) { db.orders.splice(index, 0, order); return alert('删除后库存会低于已交换或待完成交换数量，订单未删除。') } persist(); closeOrder() }
 
-function renderQuery() { const state = $('queryStatus').value, from = $('queryDateFrom').value, to = $('queryDateTo').value; const matches = folderTrades().filter(t => (!state || t.status === state) && (!from || String(t.date || '') >= from) && (!to || String(t.date || '') <= to)).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))); $('queryCount').textContent = `找到 ${matches.length} 笔交换记录`; $('queryTradeList').innerHTML = matches.map(t => `<div class="item ${statusFieldClass(t.status)}"><div class="main"><strong>${esc(t.person || '未填写对象')} <span class="pill ${statusPillClass(t.status)}">${esc(t.status || '')}</span></strong><div class="muted">日期：${esc(t.date ? formatDate(t.date) : '未填写')} · ${esc(t.account || '未填写 IG')}${t.igLink && safeWebHref(t.igLink) ? ` · <a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a>` : ''}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、') || '无'}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div><button class="icon" onclick="openTrade('${esc(t.id)}')" aria-label="编辑">✎</button></div>`).join('') || '<div class="empty">没有符合筛选条件的交换记录</div>' }
+function renderQuery() { const state = $('queryStatus').value, from = $('queryDateFrom').value, to = $('queryDateTo').value; const matches = folderTrades().filter(t => (!state || t.status === state) && (!from || String(t.date || '') >= from) && (!to || String(t.date || '') <= to)).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))); $('queryCount').textContent = `找到 ${matches.length} 笔交换记录`; $('queryTradeList').innerHTML = matches.map(t => `<div class="item ${statusFieldClass(t.status)}"><div class="main"><strong>${esc(t.person || '未填写对象')} <span class="pill ${statusPillClass(t.status)}">${esc(t.status || '')}</span></strong>${packingAssignmentBadge(t)}<div class="muted">日期：${esc(t.date ? formatDate(t.date) : '未填写')} · ${esc(t.account || '未填写 IG')}${t.igLink && safeWebHref(t.igLink) ? ` · <a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a>` : ''}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、') || '无'}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div><button class="icon" onclick="openTrade('${esc(t.id)}')" aria-label="编辑">✎</button></div>`).join('') || '<div class="empty">没有符合筛选条件的交换记录</div>' }
 
 function clearQueryFilters() { $('queryStatus').value = ''; $('queryDateFrom').value = ''; $('queryDateTo').value = ''; renderQuery() }
 
@@ -47,7 +71,7 @@ function deleteStock() { const id = $('stockId').value; if (db.trades.some(t => 
 
 function closeTrade() { $('tradeForm').classList.add('hidden'); }
 
-function openTrade(id = '') { if (!folderStocks().length) return alert('请先在当前文件夹新增至少一种物料'); go('trades'); const t = db.trades.find(t => t.id === id); $('tradeForm').classList.remove('hidden'); delete $('tradeForm').dataset.followUpOf; for (const field of ['tradePerson', 'tradeAccount', 'tradeIgLink', 'tradePhone', 'tradeWechat']) $(field).readOnly = false; $('tradeFormTitle').textContent = t ? '编辑交换' : '新增交换'; $('tradeId').value = id; resetTradeQuickFill(Boolean(t)); $('tradePerson').value = t?.person || ''; $('tradeAccount').value = t?.account || ''; $('tradeIgLink').value = t?.igLink || ''; $('tradePhone').value = t?.phone || ''; $('tradeWechat').value = t?.wechat || ''; $('tradeMethod').value = t ? (t.method || '邮寄') : '场地互换'; $('tradeStatus').value = t?.status || '已约定'; $('tradeChecked').checked = (t?.status === '已完成'); $('tradeDate').value = t?.date || new Date().toLocaleDateString('en-CA'); $('tradeNote').value = t?.note || ''; renderTradeRows('give', t ? giveItems(t) : [{ stockId: folderStocks()[0].id, qty: 1 }]); renderTradeRows('get', t ? receiveItems(t) : []); $('deleteTrade').classList.toggle('hidden', !t); $('tradeForm').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+function openTrade(id = '') { if (!folderStocks().length) return alert('请先在当前文件夹新增至少一种物料'); go('trades'); const t = db.trades.find(t => t.id === id); $('tradeForm').classList.remove('hidden'); delete $('tradeForm').dataset.followUpOf; for (const field of ['tradePerson', 'tradeAccount', 'tradeIgLink', 'tradePhone', 'tradeWechat']) $(field).readOnly = false; $('tradeFormTitle').textContent = t ? '编辑交换' : '新增交换'; $('tradeId').value = id; updateTradePackingAssignment(); resetTradeQuickFill(Boolean(t)); $('tradePerson').value = t?.person || ''; $('tradeAccount').value = t?.account || ''; $('tradeIgLink').value = t?.igLink || ''; $('tradePhone').value = t?.phone || ''; $('tradeWechat').value = t?.wechat || ''; $('tradeMethod').value = t ? (t.method || '邮寄') : '场地互换'; $('tradeStatus').value = t?.status || '已约定'; $('tradeChecked').checked = (t?.status === '已完成'); $('tradeDate').value = t?.date || new Date().toLocaleDateString('en-CA'); $('tradeNote').value = t?.note || ''; renderTradeRows('give', t ? giveItems(t) : [{ stockId: folderStocks()[0].id, qty: 1 }]); renderTradeRows('get', t ? receiveItems(t) : []); $('deleteTrade').classList.toggle('hidden', !t); $('tradeForm').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 
 function openTradeFollowUp(sourceId) {
     const source = folderTrades().find(trade => trade.id === sourceId && trade.status === '已完成');
@@ -167,7 +191,7 @@ function deleteTrade() { if (confirm('确定删除这笔交换记录吗？')) { 
 function renderMailingTrades() {
     const trades = folderTrades().filter(t => (t.method || '邮寄') === '邮寄').slice().reverse();
     const statuses = ['已确认', '已打包', '已邮寄'];
-    const card = t => `<div class="item ${statusFieldClass(t.status)}"><div class="main"><strong>${esc(t.person || '未填写对象')} <span class="pill ${statusPillClass(t.status)}">${esc(t.status || '')}</span></strong><div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener noreferrer">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.date ? formatDate(t.date) : '未填写日期')}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、') || '无'}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div>${t.note ? `<div class="muted">备注：${esc(t.note)}</div>` : ''}</div><button class="icon" onclick="openTrade('${esc(t.id)}')" aria-label="编辑">✎</button></div>`;
+    const card = t => `<div class="item ${statusFieldClass(t.status)}"><div class="main"><strong>${esc(t.person || '未填写对象')} <span class="pill ${statusPillClass(t.status)}">${esc(t.status || '')}</span></strong>${packingAssignmentBadge(t)}<div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener noreferrer">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.date ? formatDate(t.date) : '未填写日期')}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、') || '无'}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div>${t.note ? `<div class="muted">备注：${esc(t.note)}</div>` : ''}</div><button class="icon" onclick="openTrade('${esc(t.id)}')" aria-label="编辑">✎</button></div>`;
     const sections = statuses.map(status => {
         const matches = trades.filter(t => t.status === status);
         return `<div class="panel"><h2>${status} (${matches.length})</h2>${matches.map(card).join('') || '<p class="muted">暂无记录</p>'}</div>`;
@@ -251,7 +275,7 @@ function renderStockTradeLookup() {
         <div class="item ${statusFieldClass(trade.status)}">
             <div class="main">
                 <strong>${esc(trade.person || '未填写对象')}</strong>
-                <div class="muted">${esc(trade.date ? formatDate(trade.date) : '未填写日期')} · ${esc(trade.method || '未填写方式')} · ${esc(trade.status || '未填写状态')}</div>
+                <div class="muted">${esc(trade.date ? formatDate(trade.date) : '未填写日期')} · ${esc(trade.method || '未填写方式')} · ${esc(trade.status || '未填写状态')}</div>${packingAssignmentBadge(trade)}
                 <div>我送出：${describe(give, true)}</div>
                 <div>我收到：${describe(receive)}</div>
             </div>
@@ -437,7 +461,7 @@ function renderTradeList() {
     $('tradeOrderAsc')?.setAttribute('aria-pressed', String(order === 'asc'));
     $('tradeOrderDesc')?.setAttribute('aria-pressed', String(order === 'desc'));
     const methodFilter = $('tradeMethodFilter')?.value || '';
-    const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = orderedTrades().sort((a,b)=>Number(!!flags.get(b)?.pinned)-Number(!!flags.get(a)?.pinned)).filter(t => !methodFilter || (t.method || '邮寄') === methodFilter).filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).map(t => `<div class="item ${statusFieldClass(t.status)}" ${flags.has(t)?'style="border:2px solid #dc243d;border-left-width:6px;padding:10px;border-radius:12px"':''}><div class="main">${exchangeWarning(flags.get(t))}<strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong>${t.pickingListDownloaded ? '<span class="chip">✓ 拣货单已下载</span>' : ''}<div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div>${t.status === '已完成' ? `<button class="btn alt" type="button" style="flex:none;white-space:nowrap" data-source-id="${esc(t.id)}" onclick="openTradeFollowUp(this.dataset.sourceId)">＋ 追加互换</button>` : ''}<button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || `<div class="empty">${methodFilter || tq ? '没有符合筛选条件的交换记录' : '还没有交换记录 💌'}</div>`;
+    const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = orderedTrades().sort((a,b)=>Number(!!flags.get(b)?.pinned)-Number(!!flags.get(a)?.pinned)).filter(t => !methodFilter || (t.method || '邮寄') === methodFilter).filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).map(t => `<div class="item ${statusFieldClass(t.status)}" ${flags.has(t)?'style="border:2px solid #dc243d;border-left-width:6px;padding:10px;border-radius:12px"':''}><div class="main">${exchangeWarning(flags.get(t))}<strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong>${packingAssignmentBadge(t)}${t.pickingListDownloaded ? '<span class="chip">✓ 拣货单已下载</span>' : ''}<div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div>${t.status === '已完成' ? `<button class="btn alt" type="button" style="flex:none;white-space:nowrap" data-source-id="${esc(t.id)}" onclick="openTradeFollowUp(this.dataset.sourceId)">＋ 追加互换</button>` : ''}<button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || `<div class="empty">${methodFilter || tq ? '没有符合筛选条件的交换记录' : '还没有交换记录 💌'}</div>`;
 }
 
 
@@ -626,7 +650,7 @@ function renderPackingPhotoPanel(trade) {
     const busy = Boolean(work?.busy);
     const readOnly = Boolean(trade.packingStaffJobId && photo);
     $('packingPhotoActions').hidden = readOnly;
-    $('packingPhotoRecipient').textContent = [trade.person || '未填写交换名字', trade.status, trade.packedBy].filter(Boolean).join(' · ');
+    $('packingPhotoRecipient').textContent = [trade.person || '未填写交换名字', trade.status, packingAssignmentLabel(trade), trade.packedBy].filter(Boolean).join(' · ');
     $('packingPhotoSelection').textContent = work?.message ||
         (cancelled ? '该交换已取消。' : count ? '已保存 ' + count + ' / 3 张打包照片。' : '尚未选择照片。');
     for (const control of ['packingPhotoUpload', 'packingPhotoSnap', 'packingPhotoReplace', 'packingPhotoSend']) {
@@ -783,7 +807,7 @@ function renderPickingPage() {
         date: date?.value, method: method?.value, status: status?.value
     });
     select.replaceChildren(new Option(trades.length ? '请选择交换记录' : '没有符合的交换记录', ''), ...trades.map(trade =>
-        new Option([trade.person, formatDate(trade.date), trade.status, trade.pickingListDownloaded && '✓ 拣货单已下载'].filter(Boolean).join(' · '), trade.id)
+        new Option([trade.person, formatDate(trade.date), trade.status, packingAssignmentLabel(trade), trade.pickingListDownloaded && '✓ 拣货单已下载'].filter(Boolean).join(' · '), trade.id)
     ));
     select.value = trades.some(trade => trade.id === current) ? current : trades[0]?.id || '';
     select.onchange = showPickingTrade;
@@ -871,6 +895,9 @@ function showPickingTrade() {
     const packedTime = trade?.packedAt ? new Date(trade.packedAt) : null;
     packedBy.textContent = trade?.packedBy ? '打包人：' + trade.packedBy +
         (packedTime && Number.isFinite(packedTime.getTime()) ? ' · ' + packedTime.toLocaleString('zh-MY', {timeZone:'Asia/Kuala_Lumpur'}) : '') : '';
+    const assignmentNote = $('pickingAssignmentNote');
+    assignmentNote.textContent = packingAssignmentLabel(trade);
+    assignmentNote.hidden = !assignmentNote.textContent;
     const downloadNote = $('pickingDownloadNote');
     if (downloadNote) {
         downloadNote.hidden = !trade?.pickingListDownloaded;

@@ -271,9 +271,29 @@ export function mountPackingOwner({ dbSdk, firestore, owner, canReadStaff, getDa
     return refresh;
 }
 
-export function watchPackingResults({ dbSdk, firestore, getData, importResult, onError, ready }) {
+export function watchPackingResults({ dbSdk, firestore, getData, importResult, onError, ready, onAssignments }) {
     const roles = dbSdk.collection(firestore, collectionName);
     const stops = new Map();
+    const labels = new Map();
+    const jobsByRole = new Map();
+    let currentAssignments = '';
+    const publishAssignments = () => {
+        const assigned = new Map();
+        for (const [role, ids] of jobsByRole) {
+            const label = labels.get(role);
+            if (!label) continue;
+            for (const id of ids) {
+                if (!assigned.has(id)) assigned.set(id, new Set());
+                assigned.get(id).add(label);
+            }
+        }
+        const rows = [...assigned].map(([id, names]) => [id, [...names].sort().join('、')]).sort(([a], [b]) => a.localeCompare(b));
+        const next = JSON.stringify(rows);
+        if (next !== currentAssignments) {
+            currentAssignments = next;
+            onAssignments?.(new Map(rows));
+        }
+    };
     const submitted = new Map();
     const seen = new Set();
     const projections = new Set();
@@ -301,17 +321,23 @@ export function watchPackingResults({ dbSdk, firestore, getData, importResult, o
     const stopRoles = dbSdk.onSnapshot(roles, { includeMetadataChanges: true }, snapshot => {
         if (snapshot.metadata.fromCache) return;
         const emails = new Set(snapshot.docs.map(role => role.id));
+        for (const role of snapshot.docs) labels.set(role.id, role.data().name || 'ADMIN PACK');
         for (const [email, stop] of stops) {
             if (!emails.has(email)) {
                 stop();
                 stops.delete(email);
+                labels.delete(email);
+                jobsByRole.delete(email);
             }
         }
+        publishAssignments();
         for (const role of snapshot.docs) {
             if (stops.has(role.id)) continue;
             const jobs = dbSdk.collection(role.ref, 'jobs');
             stops.set(role.id, dbSdk.onSnapshot(jobs, { includeMetadataChanges: true }, results => {
                 if (stopped || results.metadata.fromCache || results.metadata.hasPendingWrites) return;
+                jobsByRole.set(role.id, results.docs.map(doc => doc.id));
+                publishAssignments();
                 for (const doc of results.docs) {
                     const job = doc.data();
                     const assignment = role.id + '/' + doc.id + '/' + job.assignmentId;
@@ -350,6 +376,7 @@ function renderPackingJob({ doc, auth, dbSdk, user, access }) {
     summary.className = 'packing-summary';
     const total = job.lines.reduce((count, item) => count + item.qty, 0);
     node('strong', job.lines.length + ' 款 · 共 ' + total + ' 件', summary);
+    node('span', '已分配给 ' + access.name, summary).className = 'chip';
     const progress = node('span', '', summary);
     progress.className = 'chip';
     const printBadge = node('span', '', summary);
@@ -638,6 +665,7 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
             heading.append(' ');
             const badge = node('span', state, heading);
             badge.className = 'pill' + (state === '已完成' ? ' status-complete' : state === '已取消' ? ' status-cancelled' : '');
+            if (packedJob) node('span', '已分配给 ' + access.name, main).className = 'chip';
             node('div', [row.folder, row.method, displayExchangeDate(row.date)].filter(Boolean).join(' · '), main).className = 'muted';
             node('div', '送出：' + itemText(row.give), main).className = 'qty';
             node('div', '收到：' + itemText(row.receive), main).className = 'qty';

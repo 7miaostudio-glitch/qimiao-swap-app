@@ -138,7 +138,7 @@ if (!dataApiReady) {
       const revision=s.revision;
       exchangeOverviewWork=exchangeOverviewWork.catch(()=>{}).then(async()=>{
         if(auth.currentUser?.uid!==s.uid||s.revision!==revision)return;
-        const {refreshAssignedPackingJobs}=await import('./packing-staff.js?v=admin-pack-list-1');
+        const {refreshAssignedPackingJobs}=await import('./packing-staff.js?v=assignment-badges-1');
         try {
           await refreshAssignedPackingJobs({dbSdk,firestore,sourceRef:refs(s.uid).meta,revision,data:JSON.parse(raw)});
         } catch(error) {
@@ -931,6 +931,7 @@ if (!dataApiReady) {
         }
         row.dataset.searchText=(recipient+account).toLowerCase();
         row.dataset.tradeId=tradeId;
+        updateAssignmentRosterBadge(row);
         row.dataset.date=trade.date||'日期待定';
         row.dataset.method=trade.method||'方式待定';
         row.dataset.tradeStatus=trade.status||'状态待定';
@@ -1047,6 +1048,18 @@ if (!dataApiReady) {
     }
     function assertSession(s){if(!s||session!==s||loading||auth.currentUser?.uid!==s.uid)throw Error('请重新连接 Google 账号');}
     function enqueue(fn){const task=queue.catch(()=>{}).then(fn);queue=task;return task;}
+    function updateAssignmentRosterBadge(row){
+      const names=window.packingAssignees(row.dataset.tradeId);
+      let badge=row.querySelector('[data-packing-assignment]');
+      if(!names){badge?.remove();return;}
+      if(!badge){
+        badge=document.createElement('span');
+        badge.className='chip';
+        badge.dataset.packingAssignment='';
+        row.append(badge);
+      }
+      badge.textContent='已分配给 '+names;
+    }
     function lookupStatus(msg){document.getElementById('vipLookupStatus').textContent=msg;}
     const lookupRef=uid=>dbSdk.doc(eventRef,'lookup',uid);
     const linkRef=uid=>dbSdk.doc(firestore,'users',uid,'appData','vip_lookup_links');
@@ -1412,7 +1425,7 @@ if (!dataApiReady) {
     let startPackingResults=()=>{};
     let refreshPackingStaff=()=>{};
     try {
-      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=admin-pack-list-1');
+      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=assignment-badges-1');
       const packingSyncStatus=document.getElementById('pickingStaffSync');
       const showPackingSync=message=>{
         packingSyncStatus.textContent=message;
@@ -1465,6 +1478,11 @@ if (!dataApiReady) {
         stopPackingResults();
         stopPackingResults=watchPackingResults({
           dbSdk,firestore,getData:()=>window.getAppDb(),
+          onAssignments:assignments=>{
+            if(session!==s)return;
+            window.setPackingAssignments(assignments);
+            invitePanel.querySelectorAll('[data-trade-id]').forEach(updateAssignmentRosterBadge);
+          },
           ready:()=>session!==s || (!loading&&!receivedFormOpen()),
           importResult:(id,job)=>session===s?importResult(id,job,s):Promise.resolve(),
           onError:error=>{

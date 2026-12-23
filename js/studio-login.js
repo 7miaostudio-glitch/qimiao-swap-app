@@ -128,7 +128,7 @@ async function mountStudioLogin() {
                 if (request !== generation) return;
                 document.body.classList.add('studio-owner');
             } else {
-                const { mountPackingWorker } = await import('./packing-staff.js?v=staff-sort-1');
+                const { mountPackingWorker } = await import('./packing-staff.js?v=assignment-badges-1');
                 if (request !== generation) return;
                 stopJobs = mountPackingWorker({ auth, dbSdk, user, ...access });
                 staffPanel.hidden = staffHeader.hidden = staffNav.hidden = false;
