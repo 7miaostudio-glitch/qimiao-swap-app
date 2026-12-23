@@ -138,7 +138,7 @@ if (!dataApiReady) {
       const revision=s.revision;
       exchangeOverviewWork=exchangeOverviewWork.catch(()=>{}).then(async()=>{
         if(auth.currentUser?.uid!==s.uid||s.revision!==revision)return;
-        const {refreshAssignedPackingJobs}=await import('./packing-staff.js?v=bulk-admin-pack-1');
+        const {refreshAssignedPackingJobs}=await import('./packing-staff.js?v=admin-progress-1');
         try {
           await refreshAssignedPackingJobs({dbSdk,firestore,sourceRef:refs(s.uid).meta,revision,data:JSON.parse(raw)});
         } catch(error) {
@@ -1425,7 +1425,7 @@ if (!dataApiReady) {
     let startPackingResults=()=>{};
     let refreshPackingStaff=()=>{};
     try {
-      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=bulk-admin-pack-1');
+      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=admin-progress-1');
       const packingSyncStatus=document.getElementById('pickingStaffSync');
       const showPackingSync=message=>{
         packingSyncStatus.textContent=message;
@@ -1455,6 +1455,7 @@ if (!dataApiReady) {
           showPackingSync('协作者的拣货单已下载标记已同步到 STUDIO。');
           return;
         }
+        window.dispatchEvent(new Event('qimiao:packing-result-saved'));
         showPackingSync('协作者的打包状态和照片已同步到 STUDIO。');
         try {
           await publishCatalogue(s,next);

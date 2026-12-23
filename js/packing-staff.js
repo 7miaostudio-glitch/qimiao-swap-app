@@ -180,7 +180,6 @@ export function mountPackingOwner({ dbSdk, firestore, owner, canReadStaff, getDa
     const actions = node('div', '', panel);
     actions.className = 'row';
     actions.style.flexWrap = 'wrap';
-    const output = node('div', '', panel);
     const roles = dbSdk.collection(firestore, collectionName);
     const jobs = email => dbSdk.collection(dbSdk.doc(roles, email), 'jobs');
     let assignmentBusy = false;
@@ -221,7 +220,10 @@ export function mountPackingOwner({ dbSdk, firestore, owner, canReadStaff, getDa
             if (id === refreshId) staff.disabled = !staff.options.length;
         }
     };
-    panel.addEventListener('toggle', () => { if (panel.open) void refresh(); });
+    panel.addEventListener('toggle', async () => {
+        if (panel.open) { await refresh(); connectProgress(); }
+        else disconnectProgress();
+    });
     const blocked = ['已取消','已完成','已邮寄','已打包'];
     const pendingTrade = trade => Boolean(trade && !blocked.includes(trade.status));
     const picking = document.getElementById('pickingTrade');
@@ -326,32 +328,152 @@ export function mountPackingOwner({ dbSdk, firestore, owner, canReadStaff, getDa
     new MutationObserver(() => { if (bulk.open && !assignmentBusy) renderBulkList(); })
         .observe(picking, { childList: true });
 
-    button('查看打包结果', actions, () => run(async () => {
-        if (!staff.value) throw Error('请先选择协作者。');
-        const snapshot = await dbSdk.getDocsFromServer(jobs(staff.value));
+    const progress = node('section', '', panel);
+    progress.className = 'fieldGroup';
+    node('h3', '打包进度', progress);
+    const summary = node('p', '', progress);
+    summary.className = 'summary';
+    summary.setAttribute('role', 'status');
+    const filters = node('div', '', progress);
+    filters.className = 'packing-filters';
+    const search = node('input', '', node('label', '搜索互换名字或编号', filters));
+    search.type = 'search';
+    search.placeholder = '输入名字或编号';
+    const state = node('select', '', node('label', '打包状态', filters));
+    for (const [value, label] of [['','全部状态'],['assigned','待打包'],['packed','已打包'],['unrecorded','已打包 · 待收录']]) {
+        state.add(new Option(label, value));
+    }
+    const date = node('select', '', node('label', '交换日期', filters));
+    date.add(new Option('全部日期', ''));
+    const visibleCount = node('p', '', progress);
+    visibleCount.className = 'muted';
+    const output = node('div', '', progress);
+    let currentJobs = [];
+    let progressState = '请选择协作者。';
+    let progressRole = '';
+    let unsubscribeProgress;
+    let progressRequest = 0;
+    const normalize = value => String(value || '').normalize('NFKC').toLowerCase();
+    const formatPackedAt = timestamp => {
+        const packedAt = timestamp?.toDate?.();
+        return packedAt ? packedAt.toLocaleString('zh-MY', {
+            timeZone:'Asia/Kuala_Lumpur', day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'
+        }) : '';
+    };
+
+    function renderProgress() {
         output.replaceChildren();
-        for (const doc of snapshot.docs) {
-            const job = doc.data();
+        visibleCount.textContent = '';
+        if (progressState) { summary.textContent = progressState; return; }
+        const trades = new Map(getData().trades.map(trade => [trade.id, trade]));
+        const rows = currentJobs.map(({ id, job }) => ({
+            id, job,
+            date: job.exchange?.date || trades.get(id)?.date || '',
+            recorded: Boolean(job.assignmentId && trades.get(id)?.packingStaffJobId === job.assignmentId)
+        }));
+        const packed = rows.filter(row => row.job.status === 'packed');
+        const pendingCount = rows.length - packed.length;
+        const unrecorded = packed.filter(row => !row.recorded).length;
+        summary.textContent = '共 ' + rows.length + ' 笔 · 待打包 ' + pendingCount + ' · 已打包 ' + packed.length + ' · 待收录 ' + unrecorded;
+        const previousDate = date.value;
+        const dates = [...new Set(rows.map(row => row.date).filter(Boolean))].sort();
+        date.replaceChildren(new Option('全部日期', ''), ...dates.map(value => new Option(displayExchangeDate(value), value)));
+        if (dates.includes(previousDate)) date.value = previousDate;
+        const query = normalize(search.value.trim());
+        const visible = rows.filter(row =>
+            (!query || normalize(row.job.name).includes(query) || normalize(row.id).includes(query)) &&
+            (!date.value || row.date === date.value) &&
+            (!state.value || (state.value === 'unrecorded'
+                ? row.job.status === 'packed' && !row.recorded
+                : row.job.status === state.value)));
+        const orderTime = row => (row.job.packedAt || row.job.assignedAt)?.toMillis?.() || 0;
+        visible.sort((a,b) => orderTime(b) - orderTime(a) || String(a.job.name).localeCompare(String(b.job.name),'zh',{numeric:true}));
+        visibleCount.textContent = '显示 ' + visible.length + ' / ' + rows.length + ' 笔';
+        if (!visible.length) node('p', rows.length ? '没有符合筛选条件的记录。' : '目前没有分配的打包单。', output);
+        for (const { id, job, date: exchangeDate, recorded } of visible) {
             const row = node('div', '', output);
             row.className = 'item';
-            const info = node('div', job.name + ' · ' + (job.status === 'packed' ? job.packedByName + ' 已打包' : '待打包'), row);
+            const info = node('div', '', row);
             info.className = 'main';
-            const recorded = getData().trades.some(trade => trade.id === doc.id && trade.packingStaffJobId === job.assignmentId);
-            if (recorded) node('small', '已收录', info);
-            else if (job.status === 'packed') button('收录到交换记录', row, async event => {
+            node('strong', job.name || '未填写交换名字', info);
+            const complete = job.status === 'packed';
+            node('span', complete ? '已打包' : '待打包', info).className = 'chip';
+            if (complete) node('span', recorded ? '已收录' : '待收录', info).className = 'chip';
+            if (job.pickingListDownloaded) node('span', '拣货单已下载', info).className = 'chip';
+            const time = formatPackedAt(job.packedAt);
+            const detail = [displayExchangeDate(exchangeDate), job.exchange?.method, complete && job.packedByName, time].filter(Boolean);
+            if (detail.length) node('div', detail.join(' · '), info).className = 'muted';
+            if (complete && typeof job.photo === 'string' && photoPattern.test(job.photo)) {
+                const photos = node('details', '', info);
+                node('summary', '查看打包照片', photos);
+                const image = node('img', '', photos);
+                image.className = 'staff-packing-preview';
+                image.alt = '这笔记录的打包照片';
+                image.loading = 'lazy';
+                image.src = job.photo;
+            }
+            if (complete && !recorded) button('收录到交换记录', row, async event => {
                 const target = event.currentTarget;
                 target.disabled = true;
-                try {
-                    await importResult(doc.id, job);
-                    target.replaceWith(node('small', '已收录'));
-                } catch (error) {
-                    feedback.textContent = error.message;
-                    target.disabled = false;
-                }
+                try { await importResult(id, job); renderProgress(); }
+                catch (error) { feedback.textContent = error.message; target.disabled = false; }
             });
         }
-        feedback.textContent = snapshot.empty ? '目前没有分配的打包单。' : '';
-    }));
+    }
+
+    function disconnectProgress() {
+        progressRequest++;
+        unsubscribeProgress?.();
+        unsubscribeProgress = undefined;
+        progressRole = '';
+    }
+
+    async function connectProgress(force = false) {
+        const email = staff.value;
+        if (!panel.open || (!force && progressRole === email && unsubscribeProgress)) return;
+        disconnectProgress();
+        if (email !== progress.dataset.role) {
+            search.value = state.value = date.value = '';
+            progress.dataset.role = email;
+        }
+        currentJobs = [];
+        progressState = email ? '正在载入打包进度…' : '请选择协作者。';
+        renderProgress();
+        if (!email) return;
+        const request = progressRequest;
+        try {
+            await canReadStaff();
+            if (request !== progressRequest || !panel.open) return;
+            progressRole = email;
+            unsubscribeProgress = dbSdk.onSnapshot(jobs(email), {includeMetadataChanges:true}, snapshot => {
+                if (request !== progressRequest || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+                currentJobs = snapshot.docs.map(doc => ({ id:doc.id, job:doc.data() }));
+                progressState = '';
+                renderProgress();
+            }, error => {
+                if(request !== progressRequest)return;
+                unsubscribeProgress = undefined;
+                progressState = '无法载入打包进度。' + (error.message || '');
+                renderProgress();
+            });
+        } catch (error) {
+            if (request === progressRequest) {
+                progressState = error.message || '无法载入打包进度。';
+                renderProgress();
+            }
+        }
+    }
+
+    search.oninput = state.onchange = date.onchange = renderProgress;
+    staff.onchange = () => void connectProgress();
+    button('清除筛选', filters, () => {
+        search.value = state.value = date.value = '';
+        renderProgress();
+    });
+    button('刷新打包进度', actions, () => void connectProgress(true));
+    window.addEventListener('qimiao:packing-result-saved', () => { if (panel.open) renderProgress(); });
+    renderProgress();
+
     const link = node('a', 'QIMIAO STUDIO', panel);
     link.href = './';
     link.target = '_blank';
