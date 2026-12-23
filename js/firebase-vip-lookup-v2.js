@@ -1141,6 +1141,43 @@ if (!dataApiReady) {
         return Boolean(change?.followUpOf);
       });
     }
+    window.saveOwnerPackingPhoto = (tradeId, photo, count, originalPhoto, replacePhoto) => enqueue(async()=>{
+      const s=session;
+      assertSession(s);
+      if(auth.currentUser.isAnonymous)throw Error('请先登录 STUDIO 管理员账号。');
+      const raw=encode(window.getAppDb());
+      if(await hash(raw)!==syncedMarker(s.uid))throw Error('请先重新同步 STUDIO，再重试保存打包记录。');
+      const data=JSON.parse(raw);
+      const trade=data.trades.find(record=>record.id===tradeId);
+      if(!trade||trade.status==='已取消'||(trade.packingPhoto!==originalPhoto&&trade.packingPhoto!==photo)){
+        throw Error('交换记录或照片已变更，请重新选择照片。');
+      }
+      if(replacePhoto){
+        if(!isPackingPhoto(photo)||![1,2,3].includes(count))throw Error('打包照片格式不正确。');
+        trade.packingPhoto=photo;
+        trade.packingPhotoCount=count;
+      }else if(!trade.packingPhoto||trade.packingPhoto!==photo){
+        throw Error('请先保存打包照片。');
+      }
+      if(!['已打包','已邮寄','已完成'].includes(trade.status))trade.status='已打包';
+      const next=encode(data);
+      if(next!==raw){
+        assertSession(s);
+        if(encode(window.getAppDb())!==raw)throw Error('本机资料已变更，请重试。');
+        await writeSnapshot(s,next,null,false);
+        assertSession(s);
+        if(encode(window.getAppDb())!==raw){
+          session=null;
+          throw Error('打包记录已写入云端，请重新同步后合并本机其他修改。');
+        }
+        saveCloudCache(next);
+        window.setAppDb(data);
+        await rememberSnapshot(s.uid,next,await hash(next));
+        window.render();
+      }
+      if(s.vip)try{await publishCatalogue(s,next);}catch(error){console.warn('Packing saved; customer portal sync pending:',error);}
+      return trade.status;
+    });
     window.verifyPackingPhotoSync = (tradeId, photo, status) => enqueue(async()=>{
       const s=session;
       assertSession(s);

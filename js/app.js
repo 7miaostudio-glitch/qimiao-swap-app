@@ -632,12 +632,14 @@ function renderPackingPhotoPanel(trade) {
     for (const control of ['packingPhotoUpload', 'packingPhotoSnap', 'packingPhotoReplace', 'packingPhotoSend']) {
         $(control).disabled = cancelled || busy || readOnly || !giveItems(trade).length;
     }
+    $('packingMarkPacked').hidden = !photo || readOnly || cancelled || ['已打包','已邮寄','已完成'].includes(trade.status);
+    $('packingMarkPacked').disabled = busy;
     $('packingPhotoReplace').hidden = !count;
     $('packingPhotoSend').hidden = !work?.retry || busy || readOnly;
 }
 
 async function uploadPackingPhoto(tradeId, work) {
-    if (work.busy || !work.files) return;
+    if (work.busy || (!work.files && !work.prepared)) return;
     const verify = window.verifyPackingPhotoSync;
     const refresh = () => {
         const selection = currentPackingTrade();
@@ -651,32 +653,20 @@ async function uploadPackingPhoto(tradeId, work) {
     work.retry = false;
     let savedToStudio = false;
     try {
-        report('正在压缩照片…');
-        const { preparePackingPhotos } = await import('./packing-photo.js?v=1');
-        work.prepared ??= await preparePackingPhotos(work);
+        if (!work.prepared) {
+            report('正在压缩照片…');
+            const { preparePackingPhotos } = await import('./packing-photo.js?v=1');
+            work.prepared = await preparePackingPhotos(work);
+        }
         const { photo, count } = work.prepared;
-        const trade = db.trades.find(record => record.id === tradeId);
-        if (!trade || trade.status === '已取消' || (trade.packingPhoto !== work.originalPhoto && trade.packingPhoto !== photo)) {
-            throw Error('这笔交换或照片已变更，请重新选择照片。');
-        }
-        const previous = trade.packingPhoto;
-        const previousCount = trade.packingPhotoCount;
-        const previousStatus = trade.status;
-        if (!['已打包', '已邮寄', '已完成'].includes(trade.status)) trade.status = '已打包';
-        trade.packingPhoto = photo;
-        trade.packingPhotoCount = count;
-        if (!persist()) {
-            if (previous === undefined) delete trade.packingPhoto;
-            else trade.packingPhoto = previous;
-            if (previousCount === undefined) delete trade.packingPhotoCount;
-            else trade.packingPhotoCount = previousCount;
-            trade.status = previousStatus;
-            throw Error('照片未保存，请检查本机储存空间。');
-        }
+        const save = window.saveOwnerPackingPhoto;
+        if (typeof save !== 'function') throw Error('请连接 STUDIO 的 Firebase 同步后重试。');
+        report('正在保存打包照片和状态…');
+        const packedStatus = await save(tradeId, photo, count, work.originalPhoto, !work.statusOnly);
         savedToStudio = true;
-        report('已在 STUDIO 保存，正在同步到 QIMIAO BIGBANG…');
+        report('已保存到 STUDIO，正在核对 QIMIAO BIGBANG…');
         if (typeof verify !== 'function') throw Error('请连接 STUDIO 的 Firebase 同步后重试。');
-        await verify(tradeId, photo, trade.status);
+        await verify(tradeId, photo, packedStatus);
         const saved = db.trades.find(record => record.id === tradeId);
         if (!saved || saved.packingPhoto !== photo || saved.status === '已取消') throw Error('交换记录已变更，请重新选择照片。');
         work.files = null;
@@ -726,6 +716,16 @@ function bindPackingPhotoPanel() {
     $('packingPhotoSnap').onclick = () => choose(camera, false);
     upload.onchange = () => handleSelection(upload);
     camera.onchange = () => handleSelection(camera);
+    $('packingMarkPacked').onclick = () => {
+        const trade = currentPackingTrade();
+        if (!trade?.packingPhoto || packingPhotoWork.get(trade.id)?.busy) return;
+        const work = {
+            statusOnly: true, originalPhoto: trade.packingPhoto,
+            prepared: { photo: trade.packingPhoto, count: savedPackingPhotoCount(trade) }
+        };
+        packingPhotoWork.set(trade.id, work);
+        void uploadPackingPhoto(trade.id, work);
+    };
     $('packingPhotoSend').onclick = () => {
         const trade = currentPackingTrade();
         const work = trade && packingPhotoWork.get(trade.id);
