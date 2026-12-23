@@ -264,7 +264,7 @@ export function mountPackingOwner({ dbSdk, firestore, owner, canReadStaff, getDa
         }
         feedback.textContent = snapshot.empty ? '目前没有分配的打包单。' : '';
     }));
-    const link = node('a', '奇喵 STUDIO 登录入口', panel);
+    const link = node('a', 'QIMIAO STUDIO', panel);
     link.href = './';
     link.target = '_blank';
     link.rel = 'noopener';

@@ -138,7 +138,7 @@ if (!dataApiReady) {
       const revision=s.revision;
       exchangeOverviewWork=exchangeOverviewWork.catch(()=>{}).then(async()=>{
         if(auth.currentUser?.uid!==s.uid||s.revision!==revision)return;
-        const {refreshAssignedPackingJobs}=await import('./packing-staff.js?v=assignment-badges-1');
+        const {refreshAssignedPackingJobs}=await import('./packing-staff.js?v=studio-link-label-1');
         try {
           await refreshAssignedPackingJobs({dbSdk,firestore,sourceRef:refs(s.uid).meta,revision,data:JSON.parse(raw)});
         } catch(error) {
@@ -1425,7 +1425,7 @@ if (!dataApiReady) {
     let startPackingResults=()=>{};
     let refreshPackingStaff=()=>{};
     try {
-      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=assignment-badges-1');
+      const {mountPackingOwner,applyPackingResult,watchPackingResults}=await import('./packing-staff.js?v=studio-link-label-1');
       const packingSyncStatus=document.getElementById('pickingStaffSync');
       const showPackingSync=message=>{
         packingSyncStatus.textContent=message;
