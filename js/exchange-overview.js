@@ -1,3 +1,5 @@
+export const canViewStockBalance = access => access?.active === true && access.viewAllExchanges === true && access.name === 'ADMIN SC';
+
 const pageLimit = 160000;
 
 export function exchangeOverviewRows(data) {
@@ -35,7 +37,7 @@ function makePages(rows) {
     return pages;
 }
 
-export async function publishExchangeOverview({ dbSdk, db, sourceRef, revision, hash, raw }) {
+export async function publishExchangeOverview({ dbSdk, db, sourceRef, revision, hash, raw, stockRows }) {
     const roles = dbSdk.collection(db, 'packingStaff');
     const enabled = await dbSdk.getDocsFromServer(dbSdk.query(roles, dbSdk.where('viewAllExchanges', '==', true)));
     const active = enabled.docs.filter(role => role.data().active === true);
@@ -43,46 +45,64 @@ export async function publishExchangeOverview({ dbSdk, db, sourceRef, revision, 
     const rows = exchangeOverviewRows(JSON.parse(raw));
     const digest = await hash(JSON.stringify(rows));
     const pages = makePages(rows);
+    const stockRoles = active.filter(role => canViewStockBalance(role.data()));
+    const stockDigest = stockRoles.length === 1 ? await hash(JSON.stringify(stockRows)) : null;
+    const stockPages = stockDigest ? makePages(stockRows) : [];
     for (const role of active) {
         const section = dbSdk.collection(role.ref, 'exchangeOverview');
         const index = dbSdk.doc(section, 'current');
+        const stockIndex = dbSdk.doc(section, 'stock-current');
         await dbSdk.runTransaction(db, async transaction => {
-            const [source, permission, before] = await Promise.all([
-                transaction.get(sourceRef), transaction.get(role.ref), transaction.get(index)
+            const [source, permission, before, priorStock] = await Promise.all([
+                transaction.get(sourceRef), transaction.get(role.ref), transaction.get(index), transaction.get(stockIndex)
             ]);
             const access = permission.data();
             if (source.data()?.revision !== revision || access?.active !== true || access.viewAllExchanges !== true) return;
-            const last = before.data();
-            if (last?.digest === digest) return;
-            const prior = Number.isInteger(last?.pages) && last.pages >= 0 && last.pages <= 80 ? last.pages : 0;
-            pages.forEach((records, i) => transaction.set(dbSdk.doc(section, 'page-' + i), { records, digest }));
-            for (let i = pages.length; i < prior; i++) transaction.delete(dbSdk.doc(section, 'page-' + i));
-            transaction.set(index, { pages: pages.length, digest });
+            const writePages = (reference, prefix, last, nextDigest, contents) => {
+                if (last?.digest === nextDigest) return;
+                const prior = Number.isInteger(last?.pages) && last.pages >= 0 && last.pages <= 80 ? last.pages : 0;
+                contents.forEach((records, i) => transaction.set(dbSdk.doc(section, prefix + i), { records, digest: nextDigest }));
+                for (let i = contents.length; i < prior; i++) transaction.delete(dbSdk.doc(section, prefix + i));
+                transaction.set(reference, { pages: contents.length, digest: nextDigest });
+            };
+            writePages(index, 'page-', before.data(), digest, pages);
+            if (stockDigest && stockRoles[0].id === role.id && canViewStockBalance(access)) {
+                writePages(stockIndex, 'stock-page-', priorStock.data(), stockDigest, stockPages);
+            } else if (priorStock.exists()) {
+                const count = priorStock.data()?.pages;
+                if (Number.isInteger(count) && count >= 0 && count <= 80) {
+                    for (let i = 0; i < count; i++) transaction.delete(dbSdk.doc(section, 'stock-page-' + i));
+                }
+                transaction.delete(stockIndex);
+            }
         });
     }
 }
 
-export function watchExchangeOverview({ dbSdk, role, onRows, onError }) {
+export function watchExchangeOverview({ dbSdk, role, onRows, onError, onStock = null }) {
     return dbSdk.onSnapshot(dbSdk.collection(role, 'exchangeOverview'), { includeMetadataChanges: true }, snapshot => {
         if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
         const docs = new Map(snapshot.docs.map(doc => [doc.id, doc.data()]));
-        const index = docs.get('current');
-        if (!index) { onRows(null); return; }
-        if (!Number.isInteger(index.pages) || index.pages < 0 || index.pages > 80) {
-            onError('交换名单索引无法读取。');
-            return;
-        }
-        try {
-            const pages = Array.from({ length: index.pages }, (_, i) => {
-                const page = docs.get('page-' + i);
-                if (page?.digest !== index.digest) throw Error('交换名单尚未同步完整。');
+        const read = (key, prefix) => {
+            const index = docs.get(key);
+            if (!index) return null;
+            if (!Number.isInteger(index.pages) || index.pages < 0 || index.pages > 80) throw Error('云端名单索引无法读取。');
+            return Array.from({ length: index.pages }, (_, i) => {
+                const page = docs.get(prefix + i);
+                if (page?.digest !== index.digest) throw Error('云端名单尚未同步完整。');
                 const rows = JSON.parse(page.records);
-                if (!Array.isArray(rows)) throw Error('交换名单格式有误。');
+                if (!Array.isArray(rows)) throw Error('云端名单格式有误。');
                 return rows;
-            });
-            onRows(pages.flat());
-        } catch (error) {
-            onError(error.message);
+            }).flat();
+        };
+        try { onRows(read('current', 'page-')); }
+        catch (error) { onError(error.message); }
+        if (onStock) {
+            try { onStock(read('stock-current', 'stock-page-')); }
+            catch (error) { onStock(null, error.message); }
         }
-    }, () => onError('无法读取交换名单，请重新登录。'));
+    }, () => {
+        onError('无法读取交换名单，请重新登录。');
+        onStock?.(null, '无法读取库存余额，请重新登录。');
+    });
 }

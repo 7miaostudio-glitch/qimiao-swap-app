@@ -144,8 +144,8 @@ if (!dataApiReady) {
         } catch(error) {
           console.warn('Assigned picking list sync pending:',error);
         }
-        const {publishExchangeOverview}=await import('./exchange-overview.js?v=1');
-        await publishExchangeOverview({dbSdk,db:firestore,sourceRef:refs(s.uid).meta,revision,hash,raw});
+        const {publishExchangeOverview}=await import('./exchange-overview.js?v=stock-sc-1');
+        await publishExchangeOverview({dbSdk,db:firestore,sourceRef:refs(s.uid).meta,revision,hash,raw,stockRows:window.stockBalancesForStaff(JSON.parse(raw))});
       }).catch(error=>console.warn('Staff exchange list sync pending:',error));
     }
     const refs = uid => ({

@@ -1,4 +1,4 @@
-import { watchExchangeOverview } from './exchange-overview.js?v=1';
+import { canViewStockBalance, watchExchangeOverview } from './exchange-overview.js?v=stock-sc-1';
 import { downloadPickingPdf } from './picking-pdf.js?v=a6-1';
 
 import { packingPhotoMaxBytes, preparePackingPhotos } from './packing-photo.js?v=1';
@@ -791,6 +791,11 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
     const tradeList = element('staffTradeList');
     const packingTab = element('staffPackingTab');
     const exchangeTab = element('staffExchangeTab');
+    const stockTab = element('staffStockTab');
+    const stockPanel = element('staffStockBalance');
+    const stockSearch = element('staffStockSearch');
+    const stockList = element('staffStockList');
+    const allowedStock = canViewStockBalance(access);
     const folder = element('staffFolderFilter');
     const tradeSearch = element('staffTradeSearch');
     const tradeMethod = element('staffTradeMethodFilter');
@@ -806,21 +811,24 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
     let rows = null;
     let rowsById = new Map();
     let overviewError = '';
+    let stockRows = null;
+    let stockError = '';
     const compareNames = (a, b, order) => (order === 'desc' ? -1 : 1) * String(a || '').localeCompare(String(b || ''), 'zh', { numeric: true });
     const assigned = new Map();
     const cards = new Map();
     const normalize = value => String(value || '').normalize('NFKC').toLowerCase();
-    const selectPage = exchange => {
-        packing.hidden = exchange;
-        exchanges.hidden = !exchange;
-        packingTab.classList.toggle('active', !exchange);
-        exchangeTab.classList.toggle('active', exchange);
-        packingTab.setAttribute('aria-pressed', String(!exchange));
-        exchangeTab.setAttribute('aria-pressed', String(exchange));
+    const selectPage = page => {
+        for (const [name, section, tab] of [['packing', packing, packingTab], ['exchange', exchanges, exchangeTab], ['stock', stockPanel, stockTab]]) {
+            section.hidden = page !== name;
+            tab.classList.toggle('active', page === name);
+            tab.setAttribute('aria-pressed', String(page === name));
+        }
     };
-    packingTab.onclick = () => selectPage(false);
-    exchangeTab.onclick = () => selectPage(true);
-    selectPage(false);
+    packingTab.onclick = () => selectPage('packing');
+    exchangeTab.onclick = () => selectPage('exchange');
+    stockTab.hidden = !allowedStock;
+    stockTab.onclick = allowedStock ? () => selectPage('stock') : null;
+    selectPage('packing');
     status.textContent = access.name;
     element('staffFolderBar').hidden = !access.viewAllExchanges;
     const empty = node('p', '暂无分配给你的打包单。', list);
@@ -883,7 +891,7 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
             if (packedJob) button('打包', card, () => {
                 if (folder.value && folder.value !== packedJob.folderId) folder.value = '';
                 packingName.value = packingDate.value = packingMethod.value = packingStatus.value = '';
-                selectPage(false);
+                selectPage('packing');
                 renderPacking();
                 packingSelect.value = row.id;
                 showPacking();
@@ -892,13 +900,36 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
         }
         if (!visible.length) node('p', '没有符合条件的交换记录。', tradeList).className = 'muted';
     };
+    const renderStock = () => {
+        stockList.replaceChildren();
+        if (!allowedStock) return;
+        if (stockError || stockRows === null) {
+            node('p', stockError || '等待 Owner 同步库存余额。', stockList).className = 'muted';
+            return;
+        }
+        const query = normalize(stockSearch.value.trim());
+        const rows = stockRows.filter(item => (!folder.value || item.folderId === folder.value) && (!query || normalize(item.name).includes(query)));
+        rows.sort((a,b)=>compareNames(a.name,b.name,'asc'));
+        if (!rows.length) node('p', '没有符合条件的物料。', stockList).className = 'muted';
+        for (const item of rows) {
+            const card = node('div', '', stockList);
+            card.className = 'item';
+            const detail = node('div', '', card);
+            detail.className = 'main';
+            node('strong', item.name, detail);
+            node('div', [item.folder, '实际剩余 ' + item.onHand, '待完成 ' + item.reserved].filter(Boolean).join(' · '), detail).className = 'muted';
+            node('strong', '可交换 ' + item.available, card).className = 'chip';
+        }
+    };
+    stockSearch.oninput = renderStock;
     const refreshFilters = () => {
         const previous = folder.value;
-        const options = new Map((rows || []).map(row => [row.folderId, row.folder]).filter(([id, label]) => id && label));
+        const options = new Map([...(rows || []), ...(stockRows || [])].map(row => [row.folderId, row.folder]).filter(([id, label]) => id && label));
         folder.replaceChildren(new Option('全部演唱会', ''), ...[...options].map(([id, label]) => new Option(label, id)));
         folder.value = options.has(previous) ? previous : '';
         renderExchanges();
         renderPacking();
+        renderStock();
     };
 
     tradeSearch.oninput = tradeMethod.onchange = () => {
@@ -907,7 +938,7 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
     };
     sort.onchange = renderExchanges;
     packingSort.onchange = renderPacking;
-    folder.onchange = () => { renderExchanges(); renderPacking(); };
+    folder.onchange = () => { renderExchanges(); renderPacking(); renderStock(); };
     packingName.oninput = packingDate.onchange = packingMethod.onchange = packingStatus.onchange = renderPacking;
     packingSelect.onchange = showPacking;
     element('staffPickingFilterClear').onclick = () => {
@@ -969,9 +1000,11 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
             }
             refreshFilters();
         },
-        onError: error => { rows = null; rowsById.clear(); overviewError = error; renderExchanges(); }
+        onError: error => { rows = null; rowsById.clear(); overviewError = error; renderExchanges(); },
+        onStock: allowedStock ? (current, error) => { stockRows = current; stockError = error || ''; refreshFilters(); } : null
     });
     renderExchanges();
     renderPacking();
-    return () => { stopJobs(); stopOverview(); rows = null; clearJobs(); list.replaceChildren(); tradeList.replaceChildren(); };
+    renderStock();
+    return () => { stopJobs(); stopOverview(); rows = null; stockRows = null; clearJobs(); list.replaceChildren(); tradeList.replaceChildren(); stockList.replaceChildren(); };
 }

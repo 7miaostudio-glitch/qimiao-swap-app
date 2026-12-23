@@ -123,8 +123,18 @@ function giveItems(t) { return Array.isArray(t.giveItems) ? t.giveItems : (t.sto
 
 function receiveItems(t) { return Array.isArray(t.receiveItems) ? t.receiveItems : (t.receive ? [{ name: t.receive, qty: num(t.receiveQty) }] : []) }
 
-function sums(id) { let done = 0, pending = 0; for (const t of db.trades) { const q = giveItems(t).filter(x => x.stockId === id).reduce((a, x) => a + num(x.qty), 0); if (t.status === '已完成') done += q; if (['已约定', '已确认', '已打包', '已邮寄'].includes(t.status)) pending += q } return { done, pending } }
+function sums(id, source = db) { let done = 0, pending = 0; for (const t of source.trades) { const q = giveItems(t).filter(x => x.stockId === id).reduce((a, x) => a + num(x.qty), 0); if (t.status === '已完成') done += q; if (['已约定', '已确认', '已打包', '已邮寄'].includes(t.status)) pending += q } return { done, pending } }
 
 function saleItems(order) { return Array.isArray(order.items) ? order.items : (order.stockId ? [{ stockId: order.stockId, qty: num(order.qty), price: order.price }] : []) }
 
-function stockTotal(id) { const stock = db.stocks.find(item => item.id === id); return num(stock?.qty) + db.orders.reduce((total, order) => total + (order.type === 'sale' ? (order.status === '已取消' ? 0 : -saleItems(order).filter(item => item.stockId === id).reduce((sum, item) => sum + num(item.qty), 0)) : (order.stockId === id ? num(order.qty) : 0)), 0) }
+function stockTotal(id, source = db) { const stock = source.stocks.find(item => item.id === id); return num(stock?.qty) + source.orders.reduce((total, order) => total + (order.type === 'sale' ? (order.status === '已取消' ? 0 : -saleItems(order).filter(item => item.stockId === id).reduce((sum, item) => sum + num(item.qty), 0)) : (order.stockId === id ? num(order.qty) : 0)), 0) }
+
+window.stockBalancesForStaff = source => {
+    const folders = new Map(source.folders.map(folder => [folder.id, folder.name]));
+    return source.stocks.map(stock => {
+        const count = sums(stock.id, source);
+        const onHand = stockTotal(stock.id, source) - count.done;
+        return { id: stock.id, folderId: stock.folderId, folder: folders.get(stock.folderId) || '',
+            name: stock.name, onHand, reserved: count.pending, available: onHand - count.pending };
+    });
+};

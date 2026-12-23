@@ -208,9 +208,15 @@
             <input class="search" id="staffTradeSearch" type="search" placeholder="🔎 搜索互换名字 / 物料">
             <details class="panel" id="staffTradeDisclosure" open><summary style="font-weight:800;cursor:pointer;padding:8px 0">交换记录名单</summary><div id="staffTradeList" style="margin-top:10px"></div></details>
         </section>
+        <section id="staffStockBalance" hidden>
+            <div class="sectionTitle"><h2>库存余额</h2></div>
+            <input class="search" id="staffStockSearch" type="search" placeholder="搜索物料" aria-label="搜索库存物料">
+            <div id="staffStockList" class="panel"></div>
+        </section>
     </main>
     <nav id="studioStaffNav" class="tabs" hidden>
         <div class="tabs-inner">
+            <button id="staffStockTab" class="tab" type="button" aria-pressed="false" aria-controls="staffStockBalance" hidden><span>🎀</span>库存</button>
             <button id="staffExchangeTab" class="tab" type="button" aria-pressed="false" aria-controls="staffExchanges"><span>💌</span>交换</button>
             <button id="staffPackingTab" class="tab active" type="button" aria-pressed="true" aria-controls="staffPacking"><span>📦</span>打包</button>
         </div>
@@ -467,7 +473,7 @@
                 onclick="go('report')"><span>📊</span>统计</button><button class="tab" data-tab="vipCode" onclick="go('vipCode')"><span>👥</span>互换名字</button></div>
     </nav>
     <script src="./js/studio-display.js?v=1"></script>
-    <script type="module" src="./js/studio-login.js?v=assignment-badges-1"></script>
+    <script type="module" src="./js/studio-login.js?v=stock-sc-1"></script>
 </body>
 
 </html>
