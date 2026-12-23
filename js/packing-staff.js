@@ -183,11 +183,19 @@ export function mountPackingOwner({ dbSdk, firestore, owner, canReadStaff, getDa
     const output = node('div', '', panel);
     const roles = dbSdk.collection(firestore, collectionName);
     const jobs = email => dbSdk.collection(dbSdk.doc(roles, email), 'jobs');
+    let assignmentBusy = false;
     const run = async work => {
+        if (assignmentBusy) return;
+        assignmentBusy = true;
+        updateBulkCount();
         for (const control of actions.querySelectorAll('button')) control.disabled = true;
         try { owner(); await work(); }
         catch (error) { feedback.textContent = error.message || '操作失败。'; }
-        finally { for (const control of actions.querySelectorAll('button')) control.disabled = false; }
+        finally {
+            assignmentBusy = false;
+            for (const control of actions.querySelectorAll('button')) control.disabled = false;
+            updateBulkCount();
+        }
     };
     let refreshId = 0;
     const refresh = async () => {
@@ -214,30 +222,110 @@ export function mountPackingOwner({ dbSdk, firestore, owner, canReadStaff, getDa
         }
     };
     panel.addEventListener('toggle', () => { if (panel.open) void refresh(); });
-    button('分配当前拣货单', actions, () => run(async () => {
-        const email = staff.value;
-        const id = document.getElementById('pickingTrade').value;
+    const blocked = ['已取消','已完成','已邮寄','已打包'];
+    const pendingTrade = trade => Boolean(trade && !blocked.includes(trade.status));
+    const picking = document.getElementById('pickingTrade');
+
+    async function assignPickingJob(email, id) {
         const data = getData();
         const trade = data.trades.find(row => row.id === id);
-        if (!email || !trade || ['已取消','已完成','已邮寄','已打包'].includes(trade.status)) {
-            throw Error('请选择一笔待打包的交换记录和协作者。');
-        }
+        if (!pendingTrade(trade)) throw Error('此记录已取消或已完成打包。');
         const job = jobSummary(trade, data);
         const exchange = await exchangeDetails(trade, data, job);
         const current = getData();
         const sameTrade = current.trades.find(row => row.id === id);
-        if (!sameTrade || ['已取消','已完成','已邮寄','已打包'].includes(sameTrade.status) || jobSummary(sameTrade, current).plan !== job.plan) {
+        if (!pendingTrade(sameTrade) || jobSummary(sameTrade, current).plan !== job.plan ||
+            sameTrade.date !== trade.date || sameTrade.method !== trade.method) {
             throw Error('交换记录已改动，请重新选择后再分配。');
         }
+        owner();
         const ref = dbSdk.doc(jobs(email), id);
-        await dbSdk.runTransaction(firestore, async tx => {
+        return dbSdk.runTransaction(firestore, async tx => {
             const [assignment, role] = await Promise.all([tx.get(ref), tx.get(dbSdk.doc(roles, email))]);
             if (role.data()?.active !== true) throw Error('该协作者已停用。');
-            if (assignment.exists()) throw Error('这笔订单已分配给该协作者。');
+            if (assignment.exists()) return false;
             tx.set(ref, { ...job, exchange, assignmentId: crypto.randomUUID(), status: 'assigned', assignedAt: dbSdk.serverTimestamp() });
+            return true;
         });
-        feedback.textContent = '已分配给 ' + staff.selectedOptions[0].textContent + '。';
+    }
+
+    button('分配当前拣货单', actions, () => run(async () => {
+        const email = staff.value;
+        if (!email || !picking.value) throw Error('请选择一笔待打包的交换记录和协作者。');
+        const name = staff.selectedOptions[0].textContent;
+        const created = await assignPickingJob(email, picking.value);
+        feedback.textContent = (created ? '已分配给 ' : '这笔订单已分配给 ') + name + '。';
     }));
+
+    const bulk = node('details', '', panel);
+    bulk.className = 'fieldGroup';
+    node('summary', '多选记录批量分配', bulk);
+    const bulkList = node('div', '', bulk);
+    bulkList.style.cssText = 'max-height:320px;overflow:auto';
+    const selected = new Set();
+    const bulkActions = node('div', '', bulk);
+    bulkActions.className = 'row';
+    const bulkStatus = node('p', '', bulk);
+    bulkStatus.setAttribute('role', 'status');
+
+    function renderBulkList() {
+        const data = getData();
+        const byId = new Map(data.trades.map(trade => [trade.id, trade]));
+        const options = [...picking.options].filter(option => option.value && pendingTrade(byId.get(option.value)));
+        const visible = new Set(options.map(option => option.value));
+        for (const id of selected) if (!visible.has(id)) selected.delete(id);
+        bulkList.replaceChildren();
+        if (!options.length) node('p', '目前筛选结果没有待打包记录。', bulkList);
+        for (const option of options) {
+            const label = node('label', '', bulkList);
+            label.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0';
+            const check = node('input', '', label);
+            check.type = 'checkbox';
+            check.style.cssText = 'width:auto;min-width:auto';
+            check.checked = selected.has(option.value);
+            label.append(option.textContent);
+            check.onchange = () => {
+                if (check.checked) selected.add(option.value);
+                else selected.delete(option.value);
+                updateBulkCount();
+            };
+        }
+        updateBulkCount();
+    }
+
+    function updateBulkCount() {
+        bulkButton.textContent = selected.size ? '批量分配（' + selected.size + ' 笔）' : '批量分配';
+        bulkButton.disabled = assignmentBusy || !selected.size;
+    }
+
+    const bulkButton = button('批量分配', bulkActions, () => run(async () => {
+        const email = staff.value;
+        const ids = [...selected];
+        if (!email || !ids.length) throw Error('请先选择协作者并勾选待打包记录。');
+        const name = staff.selectedOptions[0].textContent;
+        let assigned = 0;
+        let skipped = 0;
+        const failures = [];
+        for (const [index, id] of ids.entries()) {
+            bulkStatus.textContent = '正在分配 ' + (index + 1) + ' / ' + ids.length + ' 笔…';
+            try {
+                if (await assignPickingJob(email, id)) assigned++;
+                else skipped++;
+                selected.delete(id);
+            } catch (error) {
+                const trade = getData().trades.find(row => row.id === id);
+                failures.push((trade?.person || '交换记录') + '：' + error.message);
+            }
+        }
+        bulkStatus.textContent = '已分配给 ' + name + '：' + assigned + ' 笔；已分配过：' + skipped +
+            ' 笔；失败：' + failures.length + ' 笔。' + (failures.length ? ' ' + failures.join('；') : '');
+        renderBulkList();
+    }));
+    bulkButton.disabled = true;
+    bulk.addEventListener('toggle', () => { if (bulk.open) renderBulkList(); });
+    new MutationObserver(() => { if (bulk.open && !assignmentBusy) renderBulkList(); })
+        .observe(picking, { childList: true });
+
     button('查看打包结果', actions, () => run(async () => {
         if (!staff.value) throw Error('请先选择协作者。');
         const snapshot = await dbSdk.getDocsFromServer(jobs(staff.value));
