@@ -649,10 +649,8 @@ async function uploadPackingPhoto(tradeId, work) {
     };
     work.busy = true;
     work.retry = false;
+    let savedToStudio = false;
     try {
-        if (typeof verify !== 'function') throw Error('请连接 STUDIO 的 Firebase 同步后重试。');
-        report('正在确认这笔交换的登录资料…');
-        await verify(tradeId);
         report('正在压缩照片…');
         const { preparePackingPhotos } = await import('./packing-photo.js?v=1');
         work.prepared ??= await preparePackingPhotos(work);
@@ -663,6 +661,8 @@ async function uploadPackingPhoto(tradeId, work) {
         }
         const previous = trade.packingPhoto;
         const previousCount = trade.packingPhotoCount;
+        const previousStatus = trade.status;
+        if (!['已打包', '已邮寄', '已完成'].includes(trade.status)) trade.status = '已打包';
         trade.packingPhoto = photo;
         trade.packingPhotoCount = count;
         if (!persist()) {
@@ -670,27 +670,22 @@ async function uploadPackingPhoto(tradeId, work) {
             else trade.packingPhoto = previous;
             if (previousCount === undefined) delete trade.packingPhotoCount;
             else trade.packingPhotoCount = previousCount;
+            trade.status = previousStatus;
             throw Error('照片未保存，请检查本机储存空间。');
         }
-        report('正在同步照片到 QIMIAO BIGBANG…');
-        await verify(tradeId, photo);
+        savedToStudio = true;
+        report('已在 STUDIO 保存，正在同步到 QIMIAO BIGBANG…');
+        if (typeof verify !== 'function') throw Error('请连接 STUDIO 的 Firebase 同步后重试。');
+        await verify(tradeId, photo, trade.status);
         const saved = db.trades.find(record => record.id === tradeId);
         if (!saved || saved.packingPhoto !== photo || saved.status === '已取消') throw Error('交换记录已变更，请重新选择照片。');
-        if (!['已打包', '已邮寄', '已完成'].includes(saved.status)) {
-            const previousStatus = saved.status;
-            saved.status = '已打包';
-            if (!persist()) {
-                saved.status = previousStatus;
-                throw Error('照片已同步，但状态未保存，请重试。');
-            }
-        }
-        await verify(tradeId, photo, saved.status);
         work.files = null;
         work.prepared = null;
         report(count + ' 张照片已同步到 QIMIAO BIGBANG · ' + saved.status + '。');
     } catch (error) {
         work.retry = true;
-        report(error.message || '照片同步失败，请重试。');
+        const message = error.message || '照片同步失败，请重试。';
+        report(savedToStudio ? '已在 STUDIO 保存，BIGBANG 核对尚未完成。' + message : message);
     } finally {
         work.busy = false;
         refresh();
