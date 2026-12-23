@@ -95,6 +95,10 @@
     <style>
         [hidden], body:not(.studio-owner) .studio-owner-only { display:none !important }
         #studioLogin, #studioStaff { padding-top:24px }
+        .qimiao-login-options { display:grid; gap:16px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+        .qimiao-login-options > .panel { margin:0; }
+        .qimiao-login-options :is(a.btn,button.btn) { display:inline-flex; align-items:center; min-height:44px; text-decoration:none; }
+        @media(max-width:620px) { .qimiao-login-options { grid-template-columns:1fr; } }
         #staffJobs ul { list-style:none; padding:0 }
         #staffJobs label { min-height:36px }
         #staffJobs input[type=file] { display:block }
@@ -146,10 +150,21 @@
     </header>
     <main id="studioLogin" class="wrap">
         <div class="panel">
-            <h1>QIMIAO STUDIO</h1>
-            <p id="studioLoginStatus" role="status">正在连接 Google 登录…</p>
-            <button id="studioSignIn" class="btn" type="button" disabled>使用 Google 登录</button>
-            <button id="studioSignOut" class="btn alt" type="button" hidden>退出登录</button>
+            <h1>QIMIAO 登录</h1>
+            <div class="qimiao-login-options">
+                <section class="panel" aria-labelledby="customerLoginTitle">
+                    <h2 id="customerLoginTitle">QIMIAO BIGBANG</h2>
+                    <p>互换用户 · 查看互换记录和打包照片</p>
+                    <a class="btn" href="https://script.google.com/macros/s/AKfycbxnFBqRI-3_jK4xg42i1gryAvI5cQzu1yrRNd46-RTay2iqZS4Ktqwt67yAnvBFm2Vf7w/exec">前往用户登录</a>
+                </section>
+                <section class="panel" aria-labelledby="studioLoginTitle">
+                    <h2 id="studioLoginTitle">QIMIAO STUDIO</h2>
+                    <p>Owner / ADMIN PACK · 管理交换和打包</p>
+                    <button id="studioSignIn" class="btn" type="button" disabled>使用 Google 登录</button>
+                    <button id="studioSignOut" class="btn alt" type="button" hidden>退出登录</button>
+                    <p id="studioLoginStatus" role="status">正在连接 Google 登录…</p>
+                </section>
+            </div>
         </div>
     </main>
     <header id="studioStaffHeader" hidden>
