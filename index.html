@@ -119,6 +119,8 @@
             font-size: clamp(12px, 3vw, 15px);
         }
         html { scroll-padding-top: calc(var(--studio-owner-header-height, 0px) + env(safe-area-inset-top, 0px) + 8px) }
+        #tradeTrackingField { display: none }
+        #tradeMethod:has(option[value="邮寄"]:checked) + #tradeTrackingField { display: block }
     </style>
     <style>
         [hidden], body:not(.studio-owner) .studio-owner-only { display:none !important }
@@ -394,6 +396,10 @@
                     <label>电话号码</label><input id="tradePhone" type="tel" inputmode="tel" placeholder="例：012-345 6789">
                     <label>微信号</label><input id="tradeWechat" placeholder="输入微信号">
                     <label>交换方式</label><select id="tradeMethod"><option value="邮寄">邮寄</option><option value="场地互换">场地互换</option></select>
+                    <div id="tradeTrackingField">
+                        <label for="tradeTrackingNumber">邮寄运单号（AWB）</label>
+                        <input id="tradeTrackingNumber" type="text" maxlength="50" autocomplete="off" placeholder="填写 EasyParcel 运单号">
+                    </div>
                     <label>对方给我的物料</label><div id="getRows"></div>
                     <button type="button" class="btn alt" onclick="addTradeRow('get')">＋ 添加收到物料</button>
                     <div class="summary">收到总数：<b id="getTotal">0</b></div>
@@ -416,8 +422,6 @@
                         <label><input type="checkbox" id="tradeHandedOut"> 我已给出</label>
                         <label><input type="checkbox" id="tradeHandedIn"> 我已收到</label>
                     </fieldset>
-                    <label for="tradeTrackingNumber">邮寄运单号（AWB）</label>
-                    <input id="tradeTrackingNumber" type="text" maxlength="50" autocomplete="off" placeholder="填写 EasyParcel 运单号">
                     <label>交换日期</label><input id="tradeDate" type="date">
                     <label>备注 / 见面地点</label><textarea id="tradeNote" placeholder="例：演唱会入口 A"></textarea>
                 </fieldset>
