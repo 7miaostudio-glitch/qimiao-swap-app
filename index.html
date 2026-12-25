@@ -121,6 +121,7 @@
         html { scroll-padding-top: calc(var(--studio-owner-header-height, 0px) + env(safe-area-inset-top, 0px) + 8px) }
         #tradeTrackingField { display: none }
         #tradeMethod:has(option[value="邮寄"]:checked) + #tradeTrackingField { display: block }
+        #tradeForm:has(#tradeMethod option[value="邮寄"]:checked) #tradeDateField { display: none }
     </style>
     <style>
         [hidden], body:not(.studio-owner) .studio-owner-only { display:none !important }
@@ -422,7 +423,7 @@
                         <label><input type="checkbox" id="tradeHandedOut"> 我已给出</label>
                         <label><input type="checkbox" id="tradeHandedIn"> 我已收到</label>
                     </fieldset>
-                    <label>交换日期</label><input id="tradeDate" type="date">
+                    <div id="tradeDateField"><label for="tradeDate">交换日期</label><input id="tradeDate" type="date"></div>
                     <label>备注 / 见面地点</label><textarea id="tradeNote" placeholder="例：演唱会入口 A"></textarea>
                 </fieldset>
                 <div class="row" style="margin-top:14px"><button class="btn" onclick="saveTrade()">保存记录</button><button
