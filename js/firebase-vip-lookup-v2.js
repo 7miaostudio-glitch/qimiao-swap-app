@@ -1361,6 +1361,46 @@ if (!dataApiReady) {
         await refreshRequests();
       }catch(e){lookupStatus('私人查询设置失败：'+e.message)}
     };
+    async function syncPostalTracking(s,raw,digest){
+      const rows=bigBangTrades(JSON.parse(raw)).filter(trade=>trade.trackingCleared===true||String(trade.trackingNumber||'').trim());
+      if(!rows.length)return;
+      const pending=[];
+      for(const trade of rows){
+        if(session!==s||auth.currentUser?.uid!==s.uid)throw Error('请重新连接 Google 账号。');
+        const tradeId=String(trade.id);
+        const awb=(trade.method||'邮寄')==='邮寄'&&trade.status!=='已取消'?String(trade.trackingNumber||'').trim():'';
+        if(awb&&!/^[A-Za-z0-9-]{1,50}$/.test(awb)){pending.push(trade.person||tradeId);continue;}
+        const synced=await dbSdk.runTransaction(firestore,async tx=>{
+          if(session!==s||auth.currentUser?.uid!==s.uid)throw Error('请重新连接 Google 账号。');
+          const postalRef=dbSdk.doc(eventRef,'postalTracking',tradeId);
+          const [meta,links,postal]=await Promise.all([tx.get(refs(s.uid).meta),tx.get(linkRef(s.uid)),tx.get(postalRef)]);
+          if(meta.data()?.revision!==s.revision||meta.data()?.hash!==digest)throw Error('云端记录已更新，请重新同步。');
+          const previous=postal.data();
+          if(!awb){
+            if(postal.exists())tx.delete(postalRef);
+            return true;
+          }
+          const assignments=links.data()?.links||[];
+          const owners=[...new Set(assignments.filter(link=>link.tradeId===tradeId&&validUid(link.uid)).map(link=>link.uid))];
+          if(!owners.length&&tradeId.startsWith('vip-')){
+            const request=(await tx.get(dbSdk.doc(requestsRef,tradeId.slice(4)))).data();
+            if(validUid(request?.vipUid))owners.push(request.vipUid);
+          }
+          if(owners.length!==1)return false;
+          const vipUid=owners[0];
+          const records=(await tx.get(lookupRef(vipUid))).data()?.records||[];
+          const recordIndex=records.findIndex(record=>record.id===tradeId);
+          if(recordIndex<0)return false;
+          const link=previous?.awb===awb&&previous?.vipUid===vipUid?previous.link||'':'';
+          if(previous?.awb!==awb||previous?.vipUid!==vipUid||previous?.recordIndex!==recordIndex){
+            tx.set(postalRef,{vipUid,tradeId,recordIndex,awb,link,updatedAt:dbSdk.serverTimestamp()});
+          }
+          return true;
+        });
+        if(!synced)pending.push(trade.person||tradeId);
+      }
+      if(pending.length)throw Error('以下邮寄记录待核对 VIP 关联或运单号：'+pending.join('、'));
+    }
     async function publishCatalogue(s,raw,enable=false){
       const digest=await hash(raw);
       await dbSdk.runTransaction(firestore,async tx=>{
@@ -1380,7 +1420,10 @@ if (!dataApiReady) {
         if(enable)tx.update(refs(s.uid).meta,{vipSyncEnabled:true});
       });
       if(enable)s.vip=true;
-      try{await syncLookup(s,raw);lookupStatus('私人查询已同步');}catch(e){lookupStatus('私人查询更新失败：'+e.message);}
+      try{await syncLookup(s,raw);lookupStatus('私人查询已同步');}
+      catch(e){lookupStatus('私人查询更新失败：'+e.message);return;}
+      try{await syncPostalTracking(s,raw,digest);}
+      catch(e){lookupStatus('运单同步未完成：'+e.message);}
     }
     async function decideRequest(id,action){
       const s=session;assertSession(s);if(!s.vip)throw Error('请先启用 VIP 同步');
