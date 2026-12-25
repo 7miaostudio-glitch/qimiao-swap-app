@@ -361,6 +361,12 @@
                     <div class="summary">收到总数：<b id="getTotal">0</b></div>
                     <label class="checkrow"><input id="tradeChecked" type="checkbox" onchange="toggleTradeChecked()"> 已互换</label>
                     <label>其他状态</label><select id="tradeStatus" onchange="syncTradeChecked()"><option value="已约定">已约定</option><option value="已确认">已确认</option><option value="已打包">已打包</option><option value="已邮寄">已邮寄</option><option value="已完成">已完成</option><option value="已取消">已取消</option></select>
+                    <fieldset class="fieldGroup" id="tradePhotoCompare" hidden>
+                        <legend>对方上传照片</legend>
+                        <button class="btn alt" type="button" id="tradePhotoCompareLoad">查看照片并对比</button>
+                        <p role="status" id="tradePhotoCompareStatus"></p>
+                        <div id="tradePhotoCompareContent"></div>
+                    </fieldset>
                     <fieldset class="fieldGroup">
                         <legend>物料交接</legend>
                         <label><input type="checkbox" id="tradeHandedOut"> 我已给出</label>

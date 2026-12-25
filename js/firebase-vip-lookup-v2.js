@@ -223,6 +223,24 @@ if (!dataApiReady) {
     const intakeSearch=intakeInbox.querySelector('[data-intake-search]');
     const intakeDateFormat=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kuala_Lumpur'});
     let intakeCursor=null,intakeLoading=false,intakeDocuments=[];
+    window.readTradeIntakePhotos = tradeId => enqueue(async()=>{
+      const s=session;
+      assertSession(s);
+      if(auth.currentUser.isAnonymous)throw Error('请连接 Owner 的 Google 账号。');
+      if(!bigBangTrades(window.getAppDb()).some(trade=>String(trade.id)===tradeId))return [];
+      const snapshot=await dbSdk.getDocsFromServer(dbSdk.query(intakeCollection,dbSdk.where('tradeId','==',tradeId)));
+      assertSession(s);
+      const submissions=snapshot.docs.map(doc=>doc.data())
+        .filter(data=>data.kind==='existing'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(data.photo||''))
+        .sort((a,b)=>submissionTime(b)-submissionTime(a));
+      const photos=new Set();
+      return submissions.flatMap(data=>{
+        if(photos.has(data.photo))return [];
+        photos.add(data.photo);
+        const items=parseReceivedSubmission(data);
+        return [{photo:data.photo,date:data.createdAt?.toDate?intakeDateFormat.format(data.createdAt.toDate()):'日期未提供',items:items?receivedSummary(items):''}];
+      });
+    });
     function filterIntakeRows(){
       let visible=0;
       const query=intakeSearch.value.trim().toLowerCase();

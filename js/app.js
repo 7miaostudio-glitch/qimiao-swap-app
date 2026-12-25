@@ -71,7 +71,7 @@ function deleteStock() { const id = $('stockId').value; if (db.trades.some(t => 
 
 function closeTrade() { $('tradeForm').classList.add('hidden'); }
 
-function openTrade(id = '') { if (!folderStocks().length) return alert('请先在当前文件夹新增至少一种物料'); go('trades'); const t = db.trades.find(t => t.id === id); $('tradeForm').classList.remove('hidden'); delete $('tradeForm').dataset.followUpOf; for (const field of ['tradePerson', 'tradeAccount', 'tradeIgLink', 'tradePhone', 'tradeWechat']) $(field).readOnly = false; $('tradeFormTitle').textContent = t ? '编辑交换' : '新增交换'; $('tradeId').value = id; updateTradePackingAssignment(); resetTradeQuickFill(Boolean(t)); $('tradePerson').value = t?.person || ''; $('tradeAccount').value = t?.account || ''; $('tradeIgLink').value = t?.igLink || ''; $('tradePhone').value = t?.phone || ''; $('tradeWechat').value = t?.wechat || ''; $('tradeMethod').value = t ? (t.method || '邮寄') : '场地互换'; $('tradeStatus').value = t?.status || '已约定'; $('tradeChecked').checked = (t?.status === '已完成'); $('tradeHandedOut').checked = t?.handedOut === true; $('tradeHandedIn').checked = t?.handedIn === true; $('tradeDate').value = t?.date || new Date().toLocaleDateString('en-CA'); $('tradeNote').value = t?.note || ''; renderTradeRows('give', t ? giveItems(t) : [{ stockId: folderStocks()[0].id, qty: 1 }]); renderTradeRows('get', t ? receiveItems(t) : []); $('deleteTrade').classList.toggle('hidden', !t); $('tradeForm').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+function openTrade(id = '') { if (!folderStocks().length) return alert('请先在当前文件夹新增至少一种物料'); go('trades'); const t = db.trades.find(t => t.id === id); $('tradeForm').classList.remove('hidden'); delete $('tradeForm').dataset.followUpOf; for (const field of ['tradePerson', 'tradeAccount', 'tradeIgLink', 'tradePhone', 'tradeWechat']) $(field).readOnly = false; $('tradeFormTitle').textContent = t ? '编辑交换' : '新增交换'; $('tradeId').value = id; resetTradePhotoCompare(t); updateTradePackingAssignment(); resetTradeQuickFill(Boolean(t)); $('tradePerson').value = t?.person || ''; $('tradeAccount').value = t?.account || ''; $('tradeIgLink').value = t?.igLink || ''; $('tradePhone').value = t?.phone || ''; $('tradeWechat').value = t?.wechat || ''; $('tradeMethod').value = t ? (t.method || '邮寄') : '场地互换'; $('tradeStatus').value = t?.status || '已约定'; $('tradeChecked').checked = (t?.status === '已完成'); $('tradeHandedOut').checked = t?.handedOut === true; $('tradeHandedIn').checked = t?.handedIn === true; $('tradeDate').value = t?.date || new Date().toLocaleDateString('en-CA'); $('tradeNote').value = t?.note || ''; renderTradeRows('give', t ? giveItems(t) : [{ stockId: folderStocks()[0].id, qty: 1 }]); renderTradeRows('get', t ? receiveItems(t) : []); $('deleteTrade').classList.toggle('hidden', !t); $('tradeForm').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 
 function openTradeFollowUp(sourceId) {
     const source = folderTrades().find(trade => trade.id === sourceId && trade.status === '已完成');
@@ -1051,3 +1051,50 @@ function showPickingTrade() {
         }
     };
 }
+
+let tradePhotoCompareRequest = 0;
+function resetTradePhotoCompare(trade) {
+    tradePhotoCompareRequest++;
+    $('tradePhotoCompare').hidden = !trade;
+    $('tradePhotoCompareLoad').disabled = false;
+    $('tradePhotoCompareContent').replaceChildren();
+    $('tradePhotoCompareStatus').textContent = '';
+}
+$('tradePhotoCompareLoad').onclick = async () => {
+    const trade = db.trades.find(row => String(row.id) === $('tradeId').value);
+    if (!trade) return;
+    const request = ++tradePhotoCompareRequest;
+    const status = $('tradePhotoCompareStatus');
+    const content = $('tradePhotoCompareContent');
+    const button = $('tradePhotoCompareLoad');
+    content.replaceChildren();
+    status.textContent = '正在读取网站上传照片…';
+    button.disabled = true;
+    try {
+        if (!window.readTradeIntakePhotos) throw Error('请先连接 Owner 的 Google 账号。');
+        const submissions = await window.readTradeIntakePhotos(String(trade.id));
+        if (request !== tradePhotoCompareRequest) return;
+        const add = (tag, value) => {
+            const node = document.createElement(tag);
+            node.textContent = value;
+            content.append(node);
+            return node;
+        };
+        add('strong', 'STUDIO 记录 · 收到');
+        add('p', receiveItems(trade).map(item => item.name + ' × ' + item.qty).join('、') || '未填写');
+        status.textContent = submissions.length ? '' : '没有找到和这笔互换关联的上传照片。';
+        submissions.forEach(submission => {
+            add('strong', '对方上传 · ' + submission.date);
+            if (submission.items) add('p', submission.items);
+            const image = add('img', '');
+            image.src = submission.photo;
+            image.alt = '对方上传的物料照片';
+            image.className = 'staff-packing-preview';
+            image.loading = 'lazy';
+        });
+    } catch (error) {
+        if (request === tradePhotoCompareRequest) status.textContent = error.message || '照片读取失败，请重试。';
+    } finally {
+        if (request === tradePhotoCompareRequest) button.disabled = false;
+    }
+};
