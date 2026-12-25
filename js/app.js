@@ -169,6 +169,55 @@ function returnEditedTrade(t) {
     } catch {}
     renderTradeList();
 }
+function packedDuplicatePair(first, second) {
+    if (!first || !second || exchangeRisk(first, second) !== '重复互换') return null;
+    if (exchangeIdentity(first).name !== exchangeIdentity(second).name) return null;
+    const packed = [first, second].find(trade => trade.status === '已打包' && trade.packingPhoto);
+    const duplicate = packed === first ? second : first;
+    if (!packed || !['已约定', '已确认'].includes(duplicate.status) || duplicate.packingPhoto ||
+        duplicate.packedBy || duplicate.packingStaffJobId || window.packingAssignees(duplicate.id) ||
+        duplicate.handedOut || duplicate.handedIn || duplicate.receivedWebsiteSubmissionId ||
+        duplicate.followUpOf || String(duplicate.id).startsWith('vip-') ||
+        db.trades.some(trade => trade.followUpOf === duplicate.id) ||
+        db.orders.some(order => order.packingTradeId === duplicate.id)) return null;
+    return { packed, duplicate };
+}
+
+window.mergePackedDuplicate = async function (button) {
+    const getPair = () => packedDuplicatePair(
+        folderTrades().find(trade => String(trade.id) === button.dataset.tradeId),
+        folderTrades().find(trade => String(trade.id) === button.dataset.otherId)
+    );
+    const pair = getPair();
+    if (!pair) return alert('记录已变更，请重新核对。');
+    const { packed, duplicate } = pair;
+    if (!confirm('将「' + packed.person + '」的未打包重复记录归档，并保留已打包记录和照片？物料只计算一次。')) return;
+    button.disabled = true;
+    try {
+        if (!window.checkDuplicateMergeLink) throw Error('请先连接 Google 账号。');
+        await window.checkDuplicateMergeLink(String(duplicate.id));
+        const current = getPair();
+        if (current?.packed !== packed || current?.duplicate !== duplicate) throw Error('记录已变更，请重新核对。');
+        const previous = db.trades;
+        const merged = { ...packed };
+        for (const field of ['account', 'igLink', 'phone', 'wechat']) {
+            if (!merged[field] && duplicate[field]) merged[field] = duplicate[field];
+        }
+        merged.note = [...new Set([packed.note, duplicate.note].filter(Boolean))].join('\n');
+        db.trades = previous.map(trade => trade === packed ? merged : trade === duplicate
+            ? { ...duplicate, status: '已取消', mergedInto: packed.id }
+            : trade);
+        if (!persist()) {
+            db.trades = previous;
+            throw Error('合并未保存，请重试。');
+        }
+    } catch (error) {
+        alert(error.message || '合并失败，请重试。');
+    } finally {
+        button.disabled = false;
+    }
+};
+
 function exchangeWarning(flag) {
     return flag ? '<div style="font-weight:800;color:#fff;background:#b51229;padding:5px 9px;border-radius:7px;margin-bottom:6px;width:fit-content;overflow-wrap:anywhere">🚩 ' + flag.reason + ' · ' + esc(flag.other.person) + '</div>' : '';
 }
@@ -476,7 +525,7 @@ function renderTradeList() {
     }
     const selectedDate = dateFilter?.value || '';
     const waitingOnly = $('tradeHandoffFilter').value === 'waiting';
-    const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = allTrades.filter(trade => (!selectedDate || (trade.date || 'undated') === selectedDate) && (!waitingOnly || isWaitingForExchangeItem(trade))).sort((a,b)=>Number(!!flags.get(b)?.pinned)-Number(!!flags.get(a)?.pinned)).filter(t => !methodFilter || (t.method || '邮寄') === methodFilter).filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).map(t => `<div class="item ${statusFieldClass(t.status)}" ${flags.has(t)?'style="border:2px solid #dc243d;border-left-width:6px;padding:10px;border-radius:12px"':''}><div class="main">${exchangeWarning(flags.get(t))}<strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong>${packingAssignmentBadge(t)}${isWaitingForExchangeItem(t) ? '<span class="chip">等对方给我</span>' : t.handedIn === true && t.status !== '已取消' ? '<span class="chip">我已收到</span>' : ''}${t.pickingListDownloaded ? '<span class="chip">✓ 拣货单已下载</span>' : ''}<div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div>${t.status === '已完成' ? `<button class="btn alt" type="button" style="flex:none;white-space:nowrap" data-source-id="${esc(t.id)}" onclick="openTradeFollowUp(this.dataset.sourceId)">＋ 追加互换</button>` : ''}<button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || `<div class="empty">${methodFilter || selectedDate || waitingOnly || tq ? '没有符合筛选条件的交换记录' : '还没有交换记录 💌'}</div>`;
+    const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = allTrades.filter(trade => (!selectedDate || (trade.date || 'undated') === selectedDate) && (!waitingOnly || isWaitingForExchangeItem(trade))).sort((a,b)=>Number(!!flags.get(b)?.pinned)-Number(!!flags.get(a)?.pinned)).filter(t => !methodFilter || (t.method || '邮寄') === methodFilter).filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).map(t => `<div class="item ${statusFieldClass(t.status)}" ${flags.has(t)?'style="border:2px solid #dc243d;border-left-width:6px;padding:10px;border-radius:12px"':''}><div class="main">${exchangeWarning(flags.get(t))}${t.mergedInto ? '<span class="chip">已合并 · 不计库存</span>' : ''}<strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong>${packingAssignmentBadge(t)}${isWaitingForExchangeItem(t) ? '<span class="chip">等对方给我</span>' : t.handedIn === true && t.status !== '已取消' ? '<span class="chip">我已收到</span>' : ''}${t.pickingListDownloaded ? '<span class="chip">✓ 拣货单已下载</span>' : ''}<div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div>${packedDuplicatePair(t, flags.get(t)?.other) ? `<button class="btn alt" type="button" data-trade-id="${esc(t.id)}" data-other-id="${esc(flags.get(t).other.id)}" onclick="mergePackedDuplicate(this)">合并重复</button>` : ''}${t.status === '已完成' ? `<button class="btn alt" type="button" style="flex:none;white-space:nowrap" data-source-id="${esc(t.id)}" onclick="openTradeFollowUp(this.dataset.sourceId)">＋ 追加互换</button>` : ''}<button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || `<div class="empty">${methodFilter || selectedDate || waitingOnly || tq ? '没有符合筛选条件的交换记录' : '还没有交换记录 💌'}</div>`;
 }
 
 

@@ -1208,6 +1208,17 @@ if (!dataApiReady) {
       if(!record)throw Error('照片已留在 STUDIO，请检查同步状态后重试。');
       return record;
     }
+    window.checkDuplicateMergeLink = tradeId => enqueue(async()=>{
+      const s=session;
+      assertSession(s);
+      if(auth.currentUser.isAnonymous)throw Error('请连接 Owner 的 Google 账号。');
+      if(!bigBangTrades(window.getAppDb()).some(trade=>String(trade.id)===tradeId))return;
+      const snapshot=await dbSdk.getDocFromServer(linkRef(s.uid));
+      assertSession(s);
+      const links=snapshot.exists()?snapshot.data().links:[];
+      if(!Array.isArray(links))throw Error('无法核对登录链接，请稍后重试。');
+      if(links.some(link=>link.tradeId===tradeId))throw Error('未打包记录已有用户登录链接，请先核对链接归属。');
+    });
     window.verifyPackingPhotoSync = (tradeId, photo, status) => enqueue(async()=>{
       await readLinkedPackingRecord(tradeId, photo, status);
     });
