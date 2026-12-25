@@ -281,6 +281,14 @@
                     <button class="btn" type="button" id="packingMarkPacked" hidden>标记为已打包</button>
                     <button class="btn alt" type="button" id="packingPhotoSend" hidden>重试同步</button>
                     <img id="packingPhotoPreview" class="staff-packing-preview" alt="所选交换记录的打包照片" hidden>
+                    <button class="btn alt" type="button" id="packingCustomerPreview" hidden>查看用户画面</button>
+                    <dialog class="panel" id="packingCustomerDialog" aria-labelledby="packingCustomerTitle" style="width:min(90vw, 520px);max-height:84vh;overflow:auto">
+                        <h2 id="packingCustomerTitle">QIMIAO BIGBANG · 用户画面预览</h2>
+                        <p class="note">显示已同步给此用户的互换资料。</p>
+                        <p id="packingCustomerStatus" role="status"></p>
+                        <div id="packingCustomerContent"></div>
+                        <form method="dialog"><button class="btn alt">关闭</button></form>
+                    </dialog>
                     <div id="packingReminder" hidden>
                         <button class="btn alt" type="button" id="packingReminderCopy">复制核对提醒</button>
                         <p id="packingReminderStatus" role="status"></p>

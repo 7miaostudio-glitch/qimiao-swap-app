@@ -643,6 +643,7 @@ function renderPackingPhotoPanel(trade) {
     const work = trade && packingPhotoWork.get(trade.id);
     const ready = Boolean(photo && ['已打包','已邮寄','已完成'].includes(trade.status) && !work?.busy && !work?.retry);
     renderPackingReminder(trade, ready);
+    $('packingCustomerPreview').hidden = !ready;
     if (!trade) return;
 
     const count = savedPackingPhotoCount(trade);
@@ -931,4 +932,58 @@ function showPickingTrade() {
     }
     renderPackingPhotoPanel(trade);
     renderPackingOrders(trade);
+}
+
+{
+    const button = $('packingCustomerPreview');
+    const dialog = $('packingCustomerDialog');
+    const status = $('packingCustomerStatus');
+    const content = $('packingCustomerContent');
+    let activeRequest;
+
+    dialog.addEventListener('close', () => {
+        if (!dialog.open) {
+            activeRequest = null;
+            content.replaceChildren();
+        }
+    });
+    button.onclick = async () => {
+        const trade = currentPackingTrade();
+        if (!trade || button.hidden || !document.body.classList.contains('studio-owner')) return;
+        const request = Symbol();
+        activeRequest = request;
+        content.replaceChildren();
+        status.textContent = '正在读取已同步的用户资料…';
+        dialog.showModal();
+        const isCurrent = () => dialog.open && activeRequest === request;
+        try {
+            const read = window.readPackingCustomerView;
+            if (!read) throw Error('请先重新连接 Google 账号。');
+            const record = await read(String(trade.id), trade.packingPhoto, trade.status);
+            if (!isCurrent()) return;
+            const append = (tag, value, parent = content) => {
+                const element = document.createElement(tag);
+                element.textContent = value;
+                parent.append(element);
+                return element;
+            };
+            append('h3', 'My Exchange · 我的互换');
+            append('p', [record.name, record.status, record.date].filter(Boolean).join(' · '));
+            if (record.contact) append('p', record.contact);
+            if (record.ig) append('p', 'IG：' + record.ig);
+            for (const [label, items] of [['给你的物料', record.give], ['你给我的物料', record.receive]]) {
+                append('h4', label);
+                const list = append('ul', '');
+                for (const item of items || []) append('li', item.name + ' × ' + item.qty, list);
+            }
+            append('h4', '打包照片');
+            const image = append('img', '');
+            image.className = 'staff-packing-preview';
+            image.alt = '已同步给此用户的打包照片';
+            image.src = record.packingPhoto;
+            status.textContent = '';
+        } catch (error) {
+            if (isCurrent()) status.textContent = error.message || '暂时无法读取用户资料，请重试。';
+        }
+    };
 }

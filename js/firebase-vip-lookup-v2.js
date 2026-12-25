@@ -1191,7 +1191,7 @@ if (!dataApiReady) {
       if(s.vip)try{await publishCatalogue(s,next);}catch(error){console.warn('Packing saved; customer portal sync pending:',error);}
       return trade.status;
     });
-    window.verifyPackingPhotoSync = (tradeId, photo, status) => enqueue(async()=>{
+    async function readLinkedPackingRecord(tradeId, photo, status){
       const s=session;
       assertSession(s);
       if(!s.vip||auth.currentUser.isAnonymous)throw Error('请先连接 STUDIO 管理员账号并启用 VIP 同步。');
@@ -1204,9 +1204,17 @@ if (!dataApiReady) {
       if(!photo)return;
       const snapshot=await dbSdk.getDocFromServer(lookupRef(owners[0]));
       assertSession(s);
-      if(!snapshot.data()?.records?.some(record=>record.id===tradeId&&record.packingPhoto===photo&&(!status||record.status===status))){
-        throw Error('照片已留在 STUDIO，请检查同步状态后重试。');
-      }
+      const record=snapshot.data()?.records?.find(record=>record.id===tradeId&&record.packingPhoto===photo&&(!status||record.status===status));
+      if(!record)throw Error('照片已留在 STUDIO，请检查同步状态后重试。');
+      return record;
+    }
+    window.verifyPackingPhotoSync = (tradeId, photo, status) => enqueue(async()=>{
+      await readLinkedPackingRecord(tradeId, photo, status);
+    });
+    window.readPackingCustomerView = (tradeId, photo, status) => enqueue(async()=>{
+      if(!document.body.classList.contains('studio-owner'))throw Error('请使用 Owner 账号查看。');
+      if(!isPackingPhoto(photo)||!['已打包','已邮寄','已完成'].includes(status))throw Error('请先完成打包并同步照片。');
+      return readLinkedPackingRecord(tradeId, photo, status);
     });
     document.getElementById('vipLookupLoad').onclick=()=>{try{assertSession(session);populateLookup();uiStatus('请选择已核实身份的交换记录');}catch(e){uiStatus(e.message)}};
     for(const [id,revoke] of [['vipLookupLink',false],['vipLookupRevoke',true]])document.getElementById(id).onclick=async()=>{
