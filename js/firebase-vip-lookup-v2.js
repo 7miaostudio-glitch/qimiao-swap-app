@@ -227,14 +227,15 @@ if (!dataApiReady) {
       const s=session;
       assertSession(s);
       if(auth.currentUser.isAnonymous||auth.currentUser.uid!==ownerUid)throw Error('请连接 Owner 的 Google 账号。');
-      if(!isPackingPhoto(photo))throw Error('照片格式不正确。');
+      if(photo!==null&&!isPackingPhoto(photo))throw Error('照片格式不正确。');
       const raw=encode(window.getAppDb());
       if(await hash(raw)!==syncedMarker(s.uid))throw Error('请先同步 STUDIO，再重试补传。');
       const data=JSON.parse(raw);
       const trade=data.trades.find(row=>String(row.id)===tradeId);
       if(!trade||(trade.ownerReceivedPhoto||'')!==previousPhoto)throw Error('照片或交换记录已变更，请重新打开。');
       if(trade.ownerReceivedPhoto===photo)return;
-      trade.ownerReceivedPhoto=photo;
+      if(photo===null)delete trade.ownerReceivedPhoto;
+      else trade.ownerReceivedPhoto=photo;
       const next=encode(data);
       assertSession(s);
       if(encode(window.getAppDb())!==raw)throw Error('本机资料已变更，请重试。');
@@ -248,6 +249,28 @@ if (!dataApiReady) {
       try{saveCloudCache(next);}catch{uiStatus('已保存到云端，本机缓存空间不足。');}
       await rememberSnapshot(s.uid,next,await hash(next));
       window.render();
+    });
+    window.deleteTradeIntakePhoto = (tradeId, photo) => enqueue(async()=>{
+      const s=session;
+      assertSession(s);
+      if(auth.currentUser.isAnonymous||auth.currentUser.uid!==ownerUid)throw Error('请连接 Owner 的 Google 账号。');
+      if(!bigBangTrades(window.getAppDb()).some(trade=>String(trade.id)===tradeId))throw Error('找不到这笔 BIGBANG 互换。');
+      const snapshot=await dbSdk.getDocsFromServer(dbSdk.query(intakeCollection,dbSdk.where('tradeId','==',tradeId)));
+      assertSession(s);
+      const matching=snapshot.docs.filter(doc=>{
+        const data=doc.data();
+        return data.kind==='existing'&&data.tradeId===tradeId&&data.photo===photo;
+      });
+      if(!matching.length)throw Error('照片已变更，请重新载入。');
+      await dbSdk.runTransaction(firestore,async tx=>{
+        assertSession(s);
+        const current=await Promise.all(matching.map(doc=>tx.get(doc.ref)));
+        assertSession(s);
+        if(current.some(doc=>!doc.exists()||doc.data().tradeId!==tradeId||doc.data().kind!=='existing'||doc.data().photo!==photo)){
+          throw Error('照片已变更，请重新载入。');
+        }
+        for(const doc of current)tx.update(doc.ref,{photo:dbSdk.deleteField()});
+      });
     });
     window.readTradeIntakePhotos = tradeId => enqueue(async()=>{
       const s=session;

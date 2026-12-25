@@ -1069,6 +1069,7 @@ function renderTradeOwnerPhoto(trade) {
     if (photo) image.src = photo;
     else image.removeAttribute('src');
     image.hidden = !photo;
+    $('tradeOwnerPhotoDelete').hidden = !photo;
     $('tradeOwnerPhotoSave').textContent = photo ? '替换补传照片' : '保存补传照片';
 }
 $('tradePhotoCompareLoad').onclick = async () => {
@@ -1102,6 +1103,23 @@ $('tradePhotoCompareLoad').onclick = async () => {
             image.alt = '对方上传的物料照片';
             image.className = 'staff-packing-preview';
             image.loading = 'lazy';
+            const remove = add('button', '删除这张上传照片');
+            remove.type = 'button';
+            remove.className = 'btn danger';
+            remove.onclick = async () => {
+                if (!confirm('确定删除这张对方上传的照片？提交的物料和数量会保留。')) return;
+                remove.disabled = true;
+                try {
+                    await window.deleteTradeIntakePhoto(String(trade.id), submission.photo);
+                    if (request === tradePhotoCompareRequest) await button.onclick();
+                } catch (error) {
+                    if (request === tradePhotoCompareRequest) status.textContent = error.code === 'permission-denied'
+                        ? '云端权限不允许删除该上传照片。'
+                        : error.message || '无法删除照片，请重试。';
+                } finally {
+                    remove.disabled = false;
+                }
+            };
         });
     } catch (error) {
         if (request === tradePhotoCompareRequest) status.textContent = error.message || '照片读取失败，请重试。';
@@ -1122,7 +1140,8 @@ $('tradeOwnerPhotoSave').onclick = async () => {
     }
     const button = $('tradeOwnerPhotoSave');
     const sameRecord = () => $('tradeId').value === tradeId;
-    button.disabled = true;
+    const remove = $('tradeOwnerPhotoDelete');
+    button.disabled = remove.disabled = true;
     status.textContent = '正在处理并保存照片…';
     try {
         if (!window.saveTradeOwnerPhoto) throw Error('请先连接 Owner 的 Google 账号。');
@@ -1138,6 +1157,29 @@ $('tradeOwnerPhotoSave').onclick = async () => {
     } catch (error) {
         if (sameRecord()) status.textContent = error.message || '照片保存失败，请重试。';
     } finally {
-        button.disabled = false;
+        button.disabled = remove.disabled = false;
+    }
+};
+
+$('tradeOwnerPhotoDelete').onclick = async () => {
+    const tradeId = $('tradeId').value;
+    const trade = db.trades.find(row => String(row.id) === tradeId);
+    if (!trade?.ownerReceivedPhoto || !confirm('确定删除这张 Owner 补传照片？')) return;
+    const status = $('tradeOwnerPhotoStatus');
+    const remove = $('tradeOwnerPhotoDelete');
+    const save = $('tradeOwnerPhotoSave');
+    remove.disabled = save.disabled = true;
+    status.textContent = '正在删除补传照片…';
+    try {
+        if (!window.saveTradeOwnerPhoto) throw Error('请先连接 Owner 的 Google 账号。');
+        await window.saveTradeOwnerPhoto(tradeId, null, trade.ownerReceivedPhoto);
+        if ($('tradeId').value === tradeId) {
+            renderTradeOwnerPhoto(db.trades.find(row => String(row.id) === tradeId));
+            status.textContent = '已删除补传照片。';
+        }
+    } catch (error) {
+        if ($('tradeId').value === tradeId) status.textContent = error.message || '无法删除照片，请重试。';
+    } finally {
+        remove.disabled = save.disabled = false;
     }
 };
