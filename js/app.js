@@ -1107,7 +1107,6 @@ $('tradePhotoCompareLoad').onclick = async () => {
             remove.type = 'button';
             remove.className = 'btn danger';
             remove.onclick = async () => {
-                if (!confirm('确定删除这张对方上传的照片？提交的物料和数量会保留。')) return;
                 remove.disabled = true;
                 try {
                     await window.deleteTradeIntakePhoto(String(trade.id), submission.photo);
@@ -1164,7 +1163,7 @@ $('tradeOwnerPhotoSave').onclick = async () => {
 $('tradeOwnerPhotoDelete').onclick = async () => {
     const tradeId = $('tradeId').value;
     const trade = db.trades.find(row => String(row.id) === tradeId);
-    if (!trade?.ownerReceivedPhoto || !confirm('确定删除这张 Owner 补传照片？')) return;
+    if (!trade?.ownerReceivedPhoto) return;
     const status = $('tradeOwnerPhotoStatus');
     const remove = $('tradeOwnerPhotoDelete');
     const save = $('tradeOwnerPhotoSave');
