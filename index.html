@@ -361,6 +361,11 @@
                     <div class="summary">收到总数：<b id="getTotal">0</b></div>
                     <label class="checkrow"><input id="tradeChecked" type="checkbox" onchange="toggleTradeChecked()"> 已互换</label>
                     <label>其他状态</label><select id="tradeStatus" onchange="syncTradeChecked()"><option value="已约定">已约定</option><option value="已确认">已确认</option><option value="已打包">已打包</option><option value="已邮寄">已邮寄</option><option value="已完成">已完成</option><option value="已取消">已取消</option></select>
+                    <fieldset class="fieldGroup">
+                        <legend>物料交接</legend>
+                        <label><input type="checkbox" id="tradeHandedOut"> 我已给出</label>
+                        <label><input type="checkbox" id="tradeHandedIn"> 我已收到</label>
+                    </fieldset>
                     <label>交换日期</label><input id="tradeDate" type="date">
                     <label>备注 / 见面地点</label><textarea id="tradeNote" placeholder="例：演唱会入口 A"></textarea>
                 </fieldset>
@@ -370,6 +375,7 @@
             </div>
             <div class="row" style="margin:8px 0"><label for="tradeMethodFilter" style="white-space:nowrap">交换方式筛选</label><select id="tradeMethodFilter" onchange="document.getElementById('tradeListDisclosure').open=true;renderTradeList()"><option value="">全部</option><option value="邮寄">📮 邮寄</option><option value="场地互换">🤝 场地互换</option></select></div>
             <div class="row" style="margin:8px 0"><label for="tradeDateFilter" style="white-space:nowrap">交换日期筛选</label><select id="tradeDateFilter" onchange="document.getElementById('tradeListDisclosure').open=true;renderTradeList()"><option value="">全部日期</option></select></div>
+            <div class="row" style="margin:8px 0"><label for="tradeHandoffFilter">物料交接筛选</label><select id="tradeHandoffFilter" onchange="document.getElementById('tradeListDisclosure').open=true;renderTradeList()"><option value="">全部交接状态</option><option value="waiting">等对方给我</option></select></div>
             <input class="search" id="tradeSearch" placeholder="🔎 搜索对方账号 / 物料" oninput="document.getElementById('tradeListDisclosure').open=true;render()">
             <details class="panel" id="tradeListDisclosure"><summary style="font-weight:800;cursor:pointer;padding:8px 0">交换记录名单</summary><div id="tradeList" style="margin-top:10px"></div></details>
         </section>
