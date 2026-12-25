@@ -205,6 +205,7 @@
                 <label for="staffTradeOrder">按名字排序</label><select id="staffTradeOrder"><option value="asc">名字升序 ↑</option><option value="desc">名字降序 ↓</option></select>
             </div></div>
             <div class="row" style="margin:8px 0"><label for="staffTradeMethodFilter" style="white-space:nowrap">交换方式筛选</label><select id="staffTradeMethodFilter"><option value="">全部</option><option value="邮寄">📮 邮寄</option><option value="场地互换">🤝 场地互换</option></select></div>
+            <div class="row" style="margin:8px 0"><label for="staffTradeDateFilter" style="white-space:nowrap">交换日期筛选</label><select id="staffTradeDateFilter"><option value="">全部日期</option></select></div>
             <input class="search" id="staffTradeSearch" type="search" placeholder="🔎 搜索互换名字 / 物料">
             <details class="panel" id="staffTradeDisclosure" open><summary style="font-weight:800;cursor:pointer;padding:8px 0">交换记录名单</summary><div id="staffTradeList" style="margin-top:10px"></div></details>
         </section>
@@ -368,6 +369,7 @@
                     style="width:100%;margin-top:10px" id="deleteTrade" onclick="deleteTrade()">删除此记录</button>
             </div>
             <div class="row" style="margin:8px 0"><label for="tradeMethodFilter" style="white-space:nowrap">交换方式筛选</label><select id="tradeMethodFilter" onchange="document.getElementById('tradeListDisclosure').open=true;renderTradeList()"><option value="">全部</option><option value="邮寄">📮 邮寄</option><option value="场地互换">🤝 场地互换</option></select></div>
+            <div class="row" style="margin:8px 0"><label for="tradeDateFilter" style="white-space:nowrap">交换日期筛选</label><select id="tradeDateFilter" onchange="document.getElementById('tradeListDisclosure').open=true;renderTradeList()"><option value="">全部日期</option></select></div>
             <input class="search" id="tradeSearch" placeholder="🔎 搜索对方账号 / 物料" oninput="document.getElementById('tradeListDisclosure').open=true;render()">
             <details class="panel" id="tradeListDisclosure"><summary style="font-weight:800;cursor:pointer;padding:8px 0">交换记录名单</summary><div id="tradeList" style="margin-top:10px"></div></details>
         </section>
@@ -481,7 +483,7 @@
                 onclick="go('report')"><span>📊</span>统计</button><button class="tab" data-tab="vipCode" onclick="go('vipCode')"><span>👥</span>互换名字</button></div>
     </nav>
     <script src="./js/studio-display.js?v=1"></script>
-    <script type="module" src="./js/studio-login.js?v=stock-sc-1"></script>
+    <script type="module" src="./js/studio-login.js?v=trade-date-1"></script>
 </body>
 
 </html>

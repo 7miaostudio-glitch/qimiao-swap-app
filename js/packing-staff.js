@@ -799,6 +799,7 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
     const folder = element('staffFolderFilter');
     const tradeSearch = element('staffTradeSearch');
     const tradeMethod = element('staffTradeMethodFilter');
+    const tradeDate = element('staffTradeDateFilter');
     const sort = element('staffTradeOrder');
     const packingSort = element('staffPackingOrder');
     const packingName = element('staffPickingSearch');
@@ -868,7 +869,13 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
             return;
         }
         const query = normalize(tradeSearch.value.trim());
-        const visible = values.filter(row => (!folder.value || row.folderId === folder.value) &&
+        const folderRows = values.filter(row => !folder.value || row.folderId === folder.value);
+        const previousDate = tradeDate.value;
+        const dates = [...new Set(folderRows.map(row => row.date).filter(Boolean))].sort();
+        tradeDate.replaceChildren(new Option('全部日期', ''), ...dates.map(value => new Option(displayExchangeDate(value), value)));
+        if (folderRows.some(row => !row.date)) tradeDate.add(new Option('未定日期', 'undated'));
+        tradeDate.value = [...tradeDate.options].some(option => option.value === previousDate) ? previousDate : '';
+        const visible = folderRows.filter(row => (!tradeDate.value || (row.date || 'undated') === tradeDate.value) &&
             (!tradeMethod.value || row.method === tradeMethod.value) &&
             (!query || normalize([row.name, ...row.give.map(item => item.name), ...row.receive.map(item => item.name)].join(' ')).includes(query)));
         visible.sort((a, b) => compareNames(a.name, b.name, sort.value));
@@ -932,7 +939,7 @@ export function mountPackingWorker({ auth, dbSdk, role, user, access }) {
         renderStock();
     };
 
-    tradeSearch.oninput = tradeMethod.onchange = () => {
+    tradeSearch.oninput = tradeMethod.onchange = tradeDate.onchange = () => {
         element('staffTradeDisclosure').open = true;
         renderExchanges();
     };
