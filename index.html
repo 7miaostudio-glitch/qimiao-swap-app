@@ -401,6 +401,7 @@
                         <label for="tradeTrackingNumber">邮寄运单号（AWB）</label>
                         <input id="tradeTrackingNumber" type="text" maxlength="50" autocomplete="off" placeholder="填写 EasyParcel 运单号">
                     </div>
+                    <div id="tradeDateField"><label for="tradeDate">交换日期</label><input id="tradeDate" type="date"></div>
                     <label>对方给我的物料</label><div id="getRows"></div>
                     <button type="button" class="btn alt" onclick="addTradeRow('get')">＋ 添加收到物料</button>
                     <div class="summary">收到总数：<b id="getTotal">0</b></div>
@@ -423,7 +424,6 @@
                         <label><input type="checkbox" id="tradeHandedOut"> 我已给出</label>
                         <label><input type="checkbox" id="tradeHandedIn"> 我已收到</label>
                     </fieldset>
-                    <div id="tradeDateField"><label for="tradeDate">交换日期</label><input id="tradeDate" type="date"></div>
                     <label>备注 / 见面地点</label><textarea id="tradeNote" placeholder="例：演唱会入口 A"></textarea>
                 </fieldset>
                 <div class="row" style="margin-top:14px"><button class="btn" onclick="saveTrade()">保存记录</button><button
