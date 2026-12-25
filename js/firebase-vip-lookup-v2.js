@@ -223,6 +223,32 @@ if (!dataApiReady) {
     const intakeSearch=intakeInbox.querySelector('[data-intake-search]');
     const intakeDateFormat=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kuala_Lumpur'});
     let intakeCursor=null,intakeLoading=false,intakeDocuments=[];
+    window.saveTradeOwnerPhoto = (tradeId, photo, previousPhoto) => enqueue(async()=>{
+      const s=session;
+      assertSession(s);
+      if(auth.currentUser.isAnonymous||auth.currentUser.uid!==ownerUid)throw Error('请连接 Owner 的 Google 账号。');
+      if(!isPackingPhoto(photo))throw Error('照片格式不正确。');
+      const raw=encode(window.getAppDb());
+      if(await hash(raw)!==syncedMarker(s.uid))throw Error('请先同步 STUDIO，再重试补传。');
+      const data=JSON.parse(raw);
+      const trade=data.trades.find(row=>String(row.id)===tradeId);
+      if(!trade||(trade.ownerReceivedPhoto||'')!==previousPhoto)throw Error('照片或交换记录已变更，请重新打开。');
+      if(trade.ownerReceivedPhoto===photo)return;
+      trade.ownerReceivedPhoto=photo;
+      const next=encode(data);
+      assertSession(s);
+      if(encode(window.getAppDb())!==raw)throw Error('本机资料已变更，请重试。');
+      await writeSnapshot(s,next,null,false);
+      assertSession(s);
+      if(encode(window.getAppDb())!==raw){
+        session=null;
+        throw Error('照片已保存到云端，请重新同步以载入。');
+      }
+      window.setAppDb(data);
+      try{saveCloudCache(next);}catch{uiStatus('已保存到云端，本机缓存空间不足。');}
+      await rememberSnapshot(s.uid,next,await hash(next));
+      window.render();
+    });
     window.readTradeIntakePhotos = tradeId => enqueue(async()=>{
       const s=session;
       assertSession(s);

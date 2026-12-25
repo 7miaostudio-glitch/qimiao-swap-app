@@ -176,7 +176,7 @@ function packedDuplicatePair(first, second) {
     const duplicate = packed === first ? second : first;
     if (!packed || !['已约定', '已确认'].includes(duplicate.status) || duplicate.packingPhoto ||
         duplicate.packedBy || duplicate.packingStaffJobId || window.packingAssignees(duplicate.id) ||
-        duplicate.handedOut || duplicate.handedIn || duplicate.receivedWebsiteSubmissionId ||
+        duplicate.handedOut || duplicate.handedIn || duplicate.ownerReceivedPhoto || duplicate.receivedWebsiteSubmissionId ||
         duplicate.followUpOf || String(duplicate.id).startsWith('vip-') ||
         db.trades.some(trade => trade.followUpOf === duplicate.id) ||
         db.orders.some(order => order.packingTradeId === duplicate.id)) return null;
@@ -1059,6 +1059,17 @@ function resetTradePhotoCompare(trade) {
     $('tradePhotoCompareLoad').disabled = false;
     $('tradePhotoCompareContent').replaceChildren();
     $('tradePhotoCompareStatus').textContent = '';
+    $('tradeOwnerPhotoInput').value = '';
+    $('tradeOwnerPhotoStatus').textContent = '';
+    renderTradeOwnerPhoto(trade);
+}
+function renderTradeOwnerPhoto(trade) {
+    const image = $('tradeOwnerPhotoPreview');
+    const photo = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(trade?.ownerReceivedPhoto || '') ? trade.ownerReceivedPhoto : '';
+    if (photo) image.src = photo;
+    else image.removeAttribute('src');
+    image.hidden = !photo;
+    $('tradeOwnerPhotoSave').textContent = photo ? '替换补传照片' : '保存补传照片';
 }
 $('tradePhotoCompareLoad').onclick = async () => {
     const trade = db.trades.find(row => String(row.id) === $('tradeId').value);
@@ -1096,5 +1107,37 @@ $('tradePhotoCompareLoad').onclick = async () => {
         if (request === tradePhotoCompareRequest) status.textContent = error.message || '照片读取失败，请重试。';
     } finally {
         if (request === tradePhotoCompareRequest) button.disabled = false;
+    }
+};
+
+$('tradeOwnerPhotoSave').onclick = async () => {
+    const tradeId = $('tradeId').value;
+    const trade = db.trades.find(row => String(row.id) === tradeId);
+    const input = $('tradeOwnerPhotoInput');
+    const file = input.files?.[0];
+    const status = $('tradeOwnerPhotoStatus');
+    if (!trade || !file) {
+        status.textContent = '请先选择一张实收照片。';
+        return;
+    }
+    const button = $('tradeOwnerPhotoSave');
+    const sameRecord = () => $('tradeId').value === tradeId;
+    button.disabled = true;
+    status.textContent = '正在处理并保存照片…';
+    try {
+        if (!window.saveTradeOwnerPhoto) throw Error('请先连接 Owner 的 Google 账号。');
+        const { packingPhotoMaxBytes, preparePackingPhotos } = await import('./packing-photo.js?v=1');
+        if (file.size > packingPhotoMaxBytes) throw Error('每张照片最多 300 MB。');
+        const { photo } = await preparePackingPhotos({ files: [file], previousCount: 0 });
+        await window.saveTradeOwnerPhoto(tradeId, photo, trade.ownerReceivedPhoto || '');
+        if (sameRecord()) {
+            input.value = '';
+            renderTradeOwnerPhoto(db.trades.find(row => String(row.id) === tradeId));
+            status.textContent = '已保存到 STUDIO · Owner 补传。';
+        }
+    } catch (error) {
+        if (sameRecord()) status.textContent = error.message || '照片保存失败，请重试。';
+    } finally {
+        button.disabled = false;
     }
 };
