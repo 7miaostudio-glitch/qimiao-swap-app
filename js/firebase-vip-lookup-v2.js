@@ -91,6 +91,57 @@ if (!dataApiReady) {
       }
       return null;
     }
+    function reviewSyncConflict(key,id,local,remote){
+      return new Promise(resolve=>{
+        const dialog=document.createElement('dialog');
+        dialog.className='panel';
+        dialog.style.cssText='width:min(92vw,680px);max-height:84vh;overflow:auto';
+        dialog.setAttribute('aria-label','核对同步冲突');
+        const add=(tag,text,parent=dialog)=>{
+          const node=document.createElement(tag);
+          node.textContent=text;
+          parent.append(node);
+          return node;
+        };
+        add('h2','核对同步冲突');
+        const types={trades:'互换',stocks:'物料',orders:'订单',folders:'演唱会'};
+        add('p',types[key]+' · '+(local?.person||remote?.person||local?.name||remote?.name||id));
+        const labels={person:'互换名字',name:'名称',status:'状态',date:'日期',giveItems:'送出物料',receiveItems:'收到物料',handedOut:'我已给出',handedIn:'我已收到',note:'备注',packingPhoto:'打包照片',ownerReceivedPhoto:'Owner 补传照片',qty:'数量'};
+        const differences=[...new Set([...Object.keys(local||{}),...Object.keys(remote||{})])]
+          .filter(field=>JSON.stringify(local?.[field])!==JSON.stringify(remote?.[field]));
+        for(const [title,row] of [['本机版本',local],['云端版本',remote]]){
+          const group=add('fieldset','');
+          group.className='fieldGroup';
+          add('legend',title,group);
+          if(!row){add('p','这笔记录已删除',group);continue;}
+          for(const field of differences){
+            const value=row[field];
+            const label=labels[field]||field;
+            if(typeof value==='string'&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)){
+              add('p',label,group);
+              const image=add('img','',group);
+              image.src=value;
+              image.alt=label;
+              image.style.maxWidth='160px';
+            }else{
+              const detail=add('p',label+'：'+(value===undefined?'未填写':value===true?'是':value===false?'否':typeof value==='string'?value:JSON.stringify(value)),group);
+              detail.style.overflowWrap='anywhere';
+            }
+          }
+        }
+        add('p','选定所有冲突记录的版本后，系统才会同步。');
+        let result='';
+        for(const [label,value] of [['保留本机版本','local'],['保留云端版本','remote'],['暂不处理','']]){
+          const button=add('button',label);
+          button.className='btn alt';
+          button.type='button';
+          button.onclick=()=>{result=value;dialog.close();};
+        }
+        dialog.addEventListener('close',()=>{dialog.remove();resolve(result);},{once:true});
+        document.body.append(dialog);
+        dialog.showModal();
+      });
+    }
     async function mergeSyncSnapshots(base,local,remote){
       const localRecords=await snapshotRecords(local);
       const remoteRecords=await snapshotRecords(remote);
@@ -104,8 +155,13 @@ if (!dataApiReady) {
         const records=new Map();
         for(const id of new Set([...before.keys(),...here.keys(),...there.keys()])){
           const original=before.get(id),a=here.get(id),b=there.get(id);
-          if(a!==original&&b!==original&&a!==b)throw Error('同一笔资料在本机和云端都有不同修改，请核对后再同步。');
-          const row=a!==original?localById.get(id):remoteById.get(id);
+          let useLocal=a!==original;
+          if(useLocal&&b!==original&&a!==b){
+            const result=await reviewSyncConflict(key,id,localById.get(id),remoteById.get(id));
+            if(!result)throw Error('仍有冲突待核对，点击「重新同步」可继续。');
+            useLocal=result==='local';
+          }
+          const row=useLocal?localById.get(id):remoteById.get(id);
           if(row)records.set(id,row);
         }
         const shared=new Set([...before.keys()].filter(id=>here.has(id)&&there.has(id)));
