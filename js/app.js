@@ -412,9 +412,39 @@ function applyBulkStock() {
     $('bulkStockPreview').textContent = '已保存 '+changed.length+' 种物料库存；请查看页面顶部 Firebase 同步状态。';
 }
 
+let stockCatalogSorting=false;
+function toggleStockCatalogSorting() {
+    stockCatalogSorting=!stockCatalogSorting;
+    renderStockList();
+}
+function stockCatalogMarkup(stocks,sq) {
+    const groups=new Map();
+    stocks.forEach(s=>{
+        const category=stockReportCategory(s.name);
+        if(!groups.has(category))groups.set(category,[]);
+        groups.get(category).push(s);
+    });
+    return [...groups].map(([category,items])=>{
+        return '<section class="stock-catalog-group" aria-label="'+esc(category)+'"><div class="stock-catalog-heading"><h3>'+esc(category)+'</h3><span>'+items.length+' 款</span></div><div class="stock-catalog-grid">'+items.map(s=>{
+            const name=esc(s.name), id=esc(String(s.id)), photo=packingStockPhoto(s);
+            const total=stockTotal(s.id), {done,pending}=sums(s.id), available=total-done-pending;
+            const member=String(s.name).match(/^(GD|TY|DS)(?=\s|[^\x00-\x7f])/i);
+            const variant=category==='杜邦带'?String(s.name).match(/\(([A-D])\)$/i):null;
+            const shortName=member?member[1].toUpperCase():variant?variant[1].toUpperCase():(s.name===category?'':s.name);
+            const image=photo?'<img class="stock-catalog-image" src="'+photo+'" alt="" loading="lazy" decoding="async">':'<span class="stock-catalog-noimage">无图</span>';
+            return '<article class="stock-catalog-card"><button class="stock-catalog-detail" type="button" data-stock-detail-id="'+id+'" onclick="openStockListDetail(this)" aria-label="查看 '+name+' 的库存详情"><span class="stock-catalog-frame">'+image+'</span>'+(shortName?'<span class="stock-catalog-name">'+esc(shortName)+'</span>':'')+'<span class="stock-catalog-quantity"><small>剩余可用</small>'+stockReportFree(available)+'</span></button><button class="stock-catalog-edit" type="button" data-stock-edit-id="'+id+'" onclick="openStock(this.dataset.stockEditId)" aria-label="编辑 '+name+'">编辑</button></article>';
+        }).join('')+'</div></section>';
+    }).join('')||'<div class="empty">'+(sq?'没有符合搜索条件的物料':'还没有物料，点击「新增」开始')+'</div>';
+}
 function renderStockList() {
     renderStockTradeLookup();
     const sq=$('stockSearch').value.trim().toLowerCase(), stocks=folderStocks().filter(s=>s.name.toLowerCase().includes(sq));
+    const list=$('stockList'),sortButton=$('stockCatalogSort');
+    list.classList.toggle('stock-catalog-view',!stockCatalogSorting);
+    $('stockCatalogListHeader').hidden=!stockCatalogSorting;
+    sortButton.setAttribute('aria-pressed',String(stockCatalogSorting));
+    sortButton.textContent=stockCatalogSorting?'完成排序':'调整排序';
+    if(!stockCatalogSorting){list.innerHTML=stockCatalogMarkup(stocks,sq);return;}
     $('stockList').innerHTML=stocks.map(s=>{
         const photo=packingStockPhoto(s), name=esc(s.name), id=esc(String(s.id));
         const thumb=photo?'<img class="stock-compact-thumb" src="'+photo+'" alt="" loading="lazy" decoding="async" width="36" height="36">':'<span class="stock-compact-placeholder" aria-label="暂无图片">无图</span>';
