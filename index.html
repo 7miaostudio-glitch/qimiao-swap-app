@@ -187,10 +187,24 @@
         :root[data-theme="light"] .report-negative { color:#a12e31!important; }
         .report-zero { color:var(--muted); }
         .stock-report-table .report-remaining { background:rgba(80,170,120,.07); }
+        .stock-report-table #reportList th:first-child { padding-block:3px; }
+        .report-item-name { display:flex;align-items:center;gap:8px;min-width:0;text-align:left; }
+        .report-item-name > span:last-child { min-width:0;overflow-wrap:anywhere; }
+        .report-photo-button,.report-photo-placeholder { box-sizing:border-box;flex:0 0 32px;width:32px;height:32px;display:grid;place-items:center;border:1px solid var(--line);border-radius:7px;background:var(--surface-raised);padding:0;overflow:hidden; }
+        .report-photo-button { cursor:zoom-in; }
+        .report-photo-button:focus-visible { outline:2px solid var(--focus-color);outline-offset:2px; }
+        .report-photo { width:100%;height:100%;object-fit:contain;display:block; }
+        .report-photo-placeholder { font-size:9px;color:var(--muted);font-weight:400; }
+        #reportPhotoDialog { width:min(90vw,480px);max-height:90vh;max-height:90dvh;box-sizing:border-box;border:1px solid var(--line);border-radius:16px;overflow:auto; }
+        #reportPhotoDialog::backdrop { background:rgba(0,0,0,.65); }
+        .report-photo-full { width:100%;height:auto;max-height:65vh;max-height:65dvh;object-fit:contain;display:block;margin:12px 0;border-radius:8px; }
+
         @media(max-width:420px) {
             .report-table-panel { padding:9px; }
-            .stock-report-table th:first-child { width:40%; }
-            .stock-report-table[data-view="progress"] th:first-child { width:32%; }
+            .stock-report-table th:first-child { width:45%; }
+            .stock-report-table[data-view="progress"] th:first-child { width:38%; }
+            .report-item-name { gap:5px; }
+            .report-photo-button,.report-photo-placeholder { flex-basis:28px;width:28px;height:28px; }
             .stock-report-table td,.stock-report-table th { padding:9px 3px; }
             .stock-report-table tbody th,.stock-report-table td { font-size:13px; }
             .stock-report-table #reportList th,.stock-report-table #reportList td { padding:5px 3px;font-size:12px; }
@@ -674,6 +688,11 @@
                     <tbody id="reportList"></tbody>
                 </table>
             </div>
+            <dialog class="panel" id="reportPhotoDialog" aria-labelledby="reportPhotoTitle" onclose="document.getElementById('reportPhotoFull').removeAttribute('src')">
+                <h2 id="reportPhotoTitle">物料图片</h2>
+                <img id="reportPhotoFull" class="report-photo-full" alt="">
+                <form method="dialog"><button class="btn alt" type="submit">关闭</button></form>
+            </dialog>
             <details class="panel" id="receivedDisclosure">
                 <summary id="receivedSummary" style="font-weight:800;cursor:pointer;padding:8px 0">收到的物料</summary>
                 <p class="note" style="margin:8px 0">按物料数量从多到少排列</p>

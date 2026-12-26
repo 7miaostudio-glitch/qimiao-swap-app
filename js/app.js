@@ -316,7 +316,27 @@ function renderStockReport() {
     const cells=r=>columns.map(([key])=>'<td'+(key==='free'?' class="report-remaining"':'')+'>'+(key==='free'?stockReportFree(r[key]):r[key])+'</td>').join('');
     const total=term?Object.fromEntries(columns.map(([k])=>[k,rows.reduce((n,r)=>n+r[k],0)])):report.total;
     $('reportTotals').innerHTML='<tr><th scope="row">'+(term?'筛选合计':'全部合计')+'</th>'+cells(total)+'</tr>';
-    $('reportList').innerHTML=rows.map(r=>'<tr><th scope="row">'+esc(r.name)+'</th>'+cells(r)+'</tr>').join('')||'<tr><td colspan="'+(columns.length+1)+'" class="empty">没有符合条件的物料</td></tr>';
+    const stocksById=new Map(folderStocks().map(stock=>[stock.id,stock]));
+    $('reportList').innerHTML=rows.map(r=>'<tr><th scope="row">'+stockReportItemMarkup(r,stocksById.get(r.id))+'</th>'+cells(r)+'</tr>').join('')||'<tr><td colspan="'+(columns.length+1)+'" class="empty">没有符合条件的物料</td></tr>';
+}
+
+function stockReportItemMarkup(row, stock) {
+    const photo=packingStockPhoto(stock);
+    const name=esc(row.name);
+    const thumb=photo
+        ? '<button type="button" class="report-photo-button" data-report-stock-id="'+esc(String(row.id))+'" onclick="openReportStockPhoto(this)" aria-label="放大查看 '+name+' 的物料图片"><img class="report-photo" src="'+photo+'" alt="" loading="lazy" decoding="async" width="32" height="32"></button>'
+        : '<span class="report-photo-placeholder" aria-label="暂无图片">无图</span>';
+    return '<div class="report-item-name">'+thumb+'<span>'+name+'</span></div>';
+}
+function openReportStockPhoto(button) {
+    const stock=folderStocks().find(item=>String(item.id)===button.dataset.reportStockId);
+    const photo=packingStockPhoto(stock);
+    if(!photo)return;
+    const dialog=$('reportPhotoDialog'), image=$('reportPhotoFull');
+    $('reportPhotoTitle').textContent=stock.name;
+    image.alt=stock.name;
+    image.src=photo;
+    if(!dialog.open)dialog.showModal();
 }
 
 function stockBalanceMarkup(stockId) {
