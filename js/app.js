@@ -51,7 +51,7 @@ function syncOrderType() { const sale = $('orderType').value === 'sale'; $('rest
 
 function openOrder(id = '') { if (!folderStocks().length) return alert('请先在当前文件夹新增至少一种物料'); go('orders'); const order = db.orders.find(item => item.id === id); $('orderForm').classList.remove('hidden'); $('orderFormTitle').textContent = order ? '编辑订单' : '新增订单'; $('orderId').value = id; $('orderStock').innerHTML = folderStocks().map(stock => `<option value="${esc(stock.id)}" ${stock.id === order?.stockId ? 'selected' : ''}>${esc(stock.name)}</option>`).join(''); $('orderType').value = order ? (order.type === 'sale' ? 'sale' : 'restock') : 'sale'; if (order?.type === 'sale') renderSaleItems(saleItems(order)); else renderSaleItems(); $('orderQty').value = order?.qty ?? ''; $('orderDate').value = order?.date || new Date().toLocaleDateString('en-CA'); $('orderParty').value = order?.party || ''; $('orderSupplier').value = order?.supplier || (order?.type !== 'sale' ? order?.party || '' : ''); $('orderMethod').value = order?.method || '邮寄'; $('orderAddress').value = order?.address || ''; $('orderAccount').value = order?.account || ''; $('orderIgLink').value = order?.igLink || ''; $('orderPhone').value = order?.phone || ''; $('orderWechat').value = order?.wechat || ''; $('orderStatus').value = order?.status === '已约定' ? '已下单' : (order?.status || '已下单'); $('orderNote').value = order?.note || ''; syncOrderType(); $('deleteOrder').classList.toggle('hidden', !order); $('orderForm').scrollIntoView({ behavior: 'smooth', block: 'start' }) }
 
-function saveOrder() { const id = $('orderId').value, type = $('orderType').value, previous = db.orders.find(order => order.id === id), index = db.orders.findIndex(order => order.id === id); let order; if (type === 'sale') { const items = [...$('saleItemRows').querySelectorAll('.saleItemRow')].map(row => ({ stockId: row.querySelector('.saleStock').value, qty: Number(row.querySelector('.saleQty').value), price: Number(row.querySelector('.salePrice').value) })); if (!$('orderParty').value.trim()) return alert('请填写客人姓名'); if (!items.length || items.some(item => !item.stockId || !Number.isInteger(item.qty) || item.qty < 1 || !Number.isFinite(item.price) || item.price < 0)) return alert('请为每种售卖物料填写有效数量和单价'); if ($('orderMethod').value === '邮寄' && !$('orderAddress').value.trim()) return alert('邮寄订单请填写收件地址'); order = { id: id || uid(), folderId: previous?.folderId || activeFolderId, type, items, party: $('orderParty').value.trim(), account: $('orderAccount').value.trim(), igLink: $('orderIgLink').value.trim(), phone: $('orderPhone').value.trim(), wechat: $('orderWechat').value.trim(), status: $('orderStatus').value, method: $('orderMethod').value, address: $('orderAddress').value.trim(), date: $('orderDate').value, note: $('orderNote').value.trim() } } else { const stockId = $('orderStock').value, qty = Number($('orderQty').value); if (!stockId || !Number.isInteger(qty) || qty < 1) return alert('请选择物料并填写有效入库数量'); order = { id: id || uid(), folderId: previous?.folderId || activeFolderId, type, stockId, qty, supplier: $('orderSupplier').value.trim(), date: $('orderDate').value, note: $('orderNote').value.trim() } } if (type === 'sale' && previous?.packingTradeId) order.packingTradeId = previous.packingTradeId; if (type === 'sale' && previous?.orderPackingPhoto && orderPackingKey(order) === orderPackingKey(previous)) { order.orderPackingPhoto = previous.orderPackingPhoto; order.orderPackingPhotoCount = previous.orderPackingPhotoCount; } if (index < 0) db.orders.push(order); else db.orders[index] = order; const affectedStocks = new Set([...(previous ? (previous.type === 'sale' ? saleItems(previous).map(item => item.stockId) : [previous.stockId]) : []), ...(type === 'sale' ? saleItems(order).map(item => item.stockId) : [order.stockId])]); const invalid = [...affectedStocks].some(stockId => { const reserved = sums(stockId); return stockTotal(stockId) < reserved.done + reserved.pending }); if (invalid) { if (index < 0) db.orders.pop(); else db.orders[index] = previous; return alert('此订单会让库存低于零或低于已交换 / 待完成交换数量，未保存。') } if (persist()) closeOrder() }
+function saveOrder() { const id = $('orderId').value, type = $('orderType').value, previous = db.orders.find(order => order.id === id), index = db.orders.findIndex(order => order.id === id); let order; if (type === 'sale') { const items = [...$('saleItemRows').querySelectorAll('.saleItemRow')].map(row => ({ stockId: row.querySelector('.saleStock').value, qty: Number(row.querySelector('.saleQty').value), price: Number(row.querySelector('.salePrice').value) })); if (!$('orderParty').value.trim()) return alert('请填写客人姓名'); if (!items.length || items.some(item => !item.stockId || !Number.isInteger(item.qty) || item.qty < 1 || !Number.isFinite(item.price) || item.price < 0)) return alert('请为每种售卖物料填写有效数量和单价'); if ($('orderMethod').value === '邮寄' && !$('orderAddress').value.trim()) return alert('邮寄订单请填写收件地址'); order = { id: id || uid(), folderId: previous?.folderId || activeFolderId, type, items, party: $('orderParty').value.trim(), account: $('orderAccount').value.trim(), igLink: $('orderIgLink').value.trim(), phone: $('orderPhone').value.trim(), wechat: $('orderWechat').value.trim(), status: $('orderStatus').value, method: $('orderMethod').value, address: $('orderAddress').value.trim(), date: $('orderDate').value, note: $('orderNote').value.trim() } } else { const stockId = $('orderStock').value, qty = Number($('orderQty').value); if (!stockId || !Number.isInteger(qty) || qty < 1) return alert('请选择物料并填写有效入库数量'); order = { id: id || uid(), folderId: previous?.folderId || activeFolderId, type, stockId, qty, supplier: $('orderSupplier').value.trim(), date: $('orderDate').value, note: $('orderNote').value.trim() } } if (type === 'sale' && previous?.packingTradeId) order.packingTradeId = previous.packingTradeId; if (type === 'sale' && previous?.type === 'sale' && orderPackingKey(order) === orderPackingKey(previous)) { if (previous.orderPackingPhoto) { order.orderPackingPhoto = previous.orderPackingPhoto; order.orderPackingPhotoCount = previous.orderPackingPhotoCount; } if (previous.orderPickingDownloaded) order.orderPickingDownloaded = true; } if (index < 0) db.orders.push(order); else db.orders[index] = order; const affectedStocks = new Set([...(previous ? (previous.type === 'sale' ? saleItems(previous).map(item => item.stockId) : [previous.stockId]) : []), ...(type === 'sale' ? saleItems(order).map(item => item.stockId) : [order.stockId])]); const invalid = [...affectedStocks].some(stockId => { const reserved = sums(stockId); return stockTotal(stockId) < reserved.done + reserved.pending }); if (invalid) { if (index < 0) db.orders.pop(); else db.orders[index] = previous; return alert('此订单会让库存低于零或低于已交换 / 待完成交换数量，未保存。') } if (persist()) closeOrder() }
 
 function deleteOrder() { const id = $('orderId').value, index = db.orders.findIndex(order => order.id === id); if (index < 0) return; const order = db.orders[index], sale = order.type === 'sale'; if (!confirm(`确定删除这笔${sale ? '销售' : '进货'}记录吗？库存会相应${sale ? '增加' : '减少'}。`)) return; db.orders.splice(index, 1); const stockIds = sale ? saleItems(order).map(item => item.stockId) : [order.stockId]; if (stockIds.some(stockId => stockTotal(stockId) < sums(stockId).done + sums(stockId).pending)) { db.orders.splice(index, 0, order); return alert('删除后库存会低于已交换或待完成交换数量，订单未删除。') } persist(); closeOrder() }
 
@@ -1202,7 +1202,12 @@ function orderPackingKey(order) {
 }
 
 function currentPackingOrder() {
-    return folderOrders().find(order => String(order.id) === selectedOrderPackingId && order.type === 'sale' && order.status !== '已取消');
+    return packableSalesOrders().find(order => String(order.id) === selectedOrderPackingId);
+}
+
+function packableSalesOrders() {
+    return folderOrders().filter(order => order.type === 'sale' && order.status !== '已取消')
+        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 }
 
 function openOrderPacking(id) {
@@ -1213,7 +1218,13 @@ function openOrderPacking(id) {
 }
 
 function renderOrderPacking() {
+    const select = $('orderPackingSelect');
+    const orders = packableSalesOrders();
     const order = currentPackingOrder();
+    select.replaceChildren(new Option(orders.length ? '请选择订单' : '暂无可打包的销售订单', ''), ...orders.map(row =>
+        new Option([row.party || '未填写客人', row.date ? formatDate(row.date) : '', row.method, row.orderPackingPhoto ? '已打包' : '待打包'].filter(Boolean).join(' · '), String(row.id))));
+    select.disabled = !orders.length;
+    select.value = order ? String(order.id) : '';
     $('orderPackingPanel').hidden = !order;
     if (!order) return;
     const items = [...packingExpected(saleItems(order))];
@@ -1261,8 +1272,28 @@ function renderOrderPacking() {
     else preview.removeAttribute('src');
     preview.hidden = !photo;
     $('orderPackingUpload').textContent = photo ? '替换照片（1–3 张）' : '上传照片（1–3 张）';
-    $('orderPickingPdf').disabled = !items.length;
+    $('orderPickingPdf').disabled = busy || !items.length;
+    $('orderPickingMark').disabled = busy || !items.length;
+    $('orderPickingDownloadNote').hidden = !order.orderPickingDownloaded;
+    $('orderPickingMark').textContent = order.orderPickingDownloaded ? '取消已下载标记' : '标记为已下载';
 }
+
+$('orderPackingSelect').onchange = () => openOrderPacking($('orderPackingSelect').value);
+
+function markOrderPickingDownloaded(order, downloaded) {
+    const index = db.orders.indexOf(order);
+    if (index < 0) return;
+    db.orders[index] = {...order, orderPickingDownloaded:downloaded};
+    if (!persist()) {
+        db.orders[index] = order;
+        renderOrderPacking();
+    }
+}
+
+$('orderPickingMark').onclick = () => {
+    const order = currentPackingOrder();
+    if (order) markOrderPickingDownloaded(order, !order.orderPickingDownloaded);
+};
 
 $('closeOrderPacking').onclick = () => {
     selectedOrderPackingId = undefined;
@@ -1282,6 +1313,7 @@ $('orderPickingPdf').onclick = async () => {
     try {
         const { downloadPickingPdf } = await import('./picking-pdf.js?v=1');
         await downloadPickingPdf(order.party || '销售订单', items);
+        if (!order.orderPickingDownloaded) markOrderPickingDownloaded(order, true);
     } catch {
         alert('无法生成拣货单 PDF，请重试。');
     } finally {

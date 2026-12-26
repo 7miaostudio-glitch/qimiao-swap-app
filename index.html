@@ -137,19 +137,19 @@
         .staff-packing-actions { display:flex; flex-wrap:wrap; gap:8px }
         .staff-packing-actions > div { width: min(100%, 140px) }
         .staff-packing-preview { display:block; max-width:100%; max-height:300px; margin:8px 0; object-fit:contain }
-        :is(#packing,#staffPacking) .packing-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
-        :is(#packing,#staffPacking) .packing-filters :is(input,select) { width:100%; min-height:44px }
-        :is(#packing,#staffPacking) .packing-record-select, :is(#packing,#staffPacking) .packing-filter-controls { grid-column:1/-1 }
-        :is(#packing,#staffPacking) .packing-filter-controls { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px }
-        :is(#packing,#staffPacking) .packing-summary { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px }
-        :is(#packing,#staffPacking) .packing-summary .chip { margin:0 }
+        :is(#packing,#staffPacking,#orders) .packing-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+        :is(#packing,#staffPacking,#orders) .packing-filters :is(input,select) { width:100%; min-height:44px }
+        :is(#packing,#staffPacking,#orders) .packing-record-select, :is(#packing,#staffPacking,#orders) .packing-filter-controls { grid-column:1/-1 }
+        :is(#packing,#staffPacking,#orders) .packing-filter-controls { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px }
+        :is(#packing,#staffPacking,#orders) .packing-summary { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px }
+        :is(#packing,#staffPacking,#orders) .packing-summary .chip { margin:0 }
         :is(#pickingPageItems,.staff-picking-items) { list-style:none; padding:0; margin:12px 0 }
         :is(#pickingPageItems,.staff-picking-items) li + li { border-top:1px solid var(--mist) }
         :is(#pickingPageItems,.staff-picking-items) label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; min-height:48px; margin:0; cursor:pointer }
         :is(#pickingPageItems,.staff-picking-items) input { width:20px; height:20px; margin:0 }
         :is(#pickingPageItems,.staff-picking-items) span { overflow-wrap:anywhere }
         :is(#pickingPageItems,.staff-picking-items) b { font-variant-numeric:tabular-nums }
-        @media(max-width:560px) { :is(#packing,#staffPacking) .packing-filters { grid-template-columns:1fr } }
+        @media(max-width:560px) { :is(#packing,#staffPacking,#orders) .packing-filters { grid-template-columns:1fr } }
     </style>
 </head>
 
@@ -443,25 +443,39 @@
             </div>
             <p class="note">进货会增加库存；销售给客人后会自动扣减库存。</p>
             <div id="orderCount" class="muted"></div>
-            <div id="orderList"></div>
-            <section id="orderPackingPanel" class="panel" aria-labelledby="orderPackingTitle" hidden>
+            <div class="panel packing-filters">
+                <div class="packing-record-select">
+                    <label for="orderPackingSelect">选择销售订单</label>
+                    <select id="orderPackingSelect"><option value="">请选择订单</option></select>
+                </div>
+            </div>
+            <section id="orderPackingPanel" class="panel packing-checklist" aria-labelledby="orderPackingTitle" hidden>
                 <div class="sectionTitle">
-                    <h2 id="orderPackingTitle">订单打包 SOP</h2>
-                    <button class="btn alt" type="button" id="closeOrderPacking">关闭</button>
+                    <h2 id="orderPackingTitle">拣货清单 · Pick List</h2>
+                    <button class="btn alt" type="button" id="closeOrderPacking">收起</button>
                 </div>
-                <p id="orderPackingRecipient"></p>
-                <button class="btn alt" type="button" id="orderPickingPdf">下载 A6 拣货单 PDF</button>
-                <p id="orderPickingProgress" role="status"></p>
+                <div class="packing-summary">
+                    <strong id="orderPackingRecipient"></strong>
+                    <span id="orderPickingProgress" class="chip" role="status"></span>
+                    <span id="orderPickingDownloadNote" class="chip" hidden>已下载</span>
+                </div>
                 <ul id="orderPickingItems" class="staff-picking-items"></ul>
-                <div class="row">
-                    <button id="orderPackingUpload" class="btn alt" type="button" disabled>上传照片</button>
-                    <button id="orderPackingCamera" class="btn alt" type="button" disabled>拍照</button>
-                </div>
-                <input id="orderPackingFiles" type="file" accept="image/*" multiple hidden>
-                <input id="orderPackingCapture" type="file" accept="image/*" capture="environment" hidden>
-                <p id="orderPackingStatus" role="status"></p>
-                <img id="orderPackingPreview" class="staff-packing-preview" alt="订单打包照片" hidden>
+                <button class="btn alt" type="button" id="orderPickingPdf" style="width:100%;min-height:44px;margin-bottom:8px">下载 A6 PDF</button>
+                <button class="btn alt" type="button" id="orderPickingMark" style="width:100%;min-height:44px;margin-bottom:8px">标记为已下载</button>
+                <fieldset class="fieldGroup">
+                    <legend>打包照片</legend>
+                    <p class="note">拣齐后拍照或选图，避免拍到地址和联系方式。每笔最多 3 张，每张最多 300 MB。</p>
+                    <div class="staff-packing-actions">
+                        <button id="orderPackingUpload" class="btn alt" type="button" disabled>上传照片</button>
+                        <button id="orderPackingCamera" class="btn alt" type="button" disabled>拍照</button>
+                    </div>
+                    <input id="orderPackingFiles" type="file" accept="image/*" multiple hidden>
+                    <input id="orderPackingCapture" type="file" accept="image/*" capture="environment" hidden>
+                    <p id="orderPackingStatus" role="status"></p>
+                    <img id="orderPackingPreview" class="staff-packing-preview" alt="订单打包照片" hidden>
+                </fieldset>
             </section>
+            <div id="orderList"></div>
             <div id="orderForm" class="panel hidden">
                 <h2 id="orderFormTitle">新增补货订单</h2>
                 <input type="hidden" id="orderId">
