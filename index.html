@@ -161,53 +161,36 @@
         @media(max-width:350px) { #reportList { grid-template-columns:1fr; } }
 
 
-        /* Inventory statistics: one compact overview, groups, on-demand detail. */
-        .report-overview { padding:14px; }
-        .report-overview-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
-        .report-overview-grid > div { display:grid; min-width:0; gap:5px; }
-        .report-overview-grid small { color:var(--muted); font-size:12px; }
-        .report-overview-grid b { font-size:26px; font-variant-numeric:tabular-nums; line-height:1.2; }
-        .report-status-line { font-size:12px; color:var(--muted); margin-top:9px; }
-        .report-status-details { border-top:1px solid var(--line); margin-top:10px; padding-top:9px; font-size:12px; }
-        .report-status-details summary { cursor:pointer;font-weight:700; }
-        .report-status-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px; color:var(--muted); }
-        .report-status-grid b { display:block;font-size:18px;color:var(--ink); }
+        /* Flat, read-only inventory report. */
         .report-table-panel { padding:12px; }
-        .report-controls { display:flex;gap:8px;align-items:center; }
-        .report-controls .search { flex:1;min-width:0;margin:0; }
-        .report-controls .btn { flex:none;white-space:nowrap;padding:9px 12px;font-size:12px; }
-        .report-table-note { font-size:12px;margin:10px 0 5px; }
+        .report-views { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--surface-raised);margin-bottom:12px; }
+        .report-views button { font:inherit;color:var(--muted);background:transparent;border:0;border-radius:7px;padding:10px 3px;cursor:pointer;white-space:nowrap;font-size:13px; }
+        .report-views button[aria-pressed="true"] { background:var(--surface);color:var(--ink);font-weight:800;box-shadow:0 1px 4px #0002;outline:1px solid var(--line); }
+        .report-views button:focus-visible { outline:2px solid var(--focus-color); }
+        #reportStockSearch { margin:0 0 12px;width:100%; }
         .stock-report-table { border-collapse:collapse;width:100%;table-layout:fixed;font-variant-numeric:tabular-nums; }
-        .stock-report-table th,.stock-report-table td { padding:10px 5px;border-bottom:1px solid var(--line);text-align:right;vertical-align:middle; }
-        .stock-report-table thead { background:var(--surface-raised); }
-        .stock-report-table thead th { font-size:11px;color:var(--muted);font-weight:700; }
+        .stock-report-table th,.stock-report-table td { padding:11px 7px;border-bottom:1px solid var(--line);text-align:right;vertical-align:middle; }
+        .stock-report-table thead th { color:var(--muted);font-size:12px;font-weight:700;background:var(--surface-raised); }
         .stock-report-table th:first-child { width:43%;text-align:left;overflow-wrap:anywhere; }
-        .stock-report-table td { font-size:15px;font-weight:700; }
-        .report-group-button { border:0;background:none;color:inherit;font:inherit;font-weight:700;width:100%;display:flex;align-items:center;gap:6px;text-align:left;padding:0;cursor:pointer; }
-        .report-chevron { color:var(--muted);font-size:22px;line-height:1;flex:none;transition:transform .15s; }
-        .report-group-button[aria-expanded="true"] .report-chevron { transform:rotate(90deg); }
-        .report-group-button:focus-visible { outline:2px solid var(--focus-color);outline-offset:3px; }
-        .report-expanded { background:var(--surface-raised); }
-        .report-member th { font-size:12px;padding-left:20px;font-weight:600; }
-        .report-member td { font-size:13px;font-weight:500; }
-        .report-breakdown td { padding:4px 5px 10px 20px;color:var(--muted);font-size:11px;font-weight:400;text-align:left;line-height:1.5;border-bottom:1px solid var(--line); }
-        .stock-report-table tr[hidden] { display:none!important; }
-        .report-free { color:#a8efd0; font-weight:800; }
+        .stock-report-table[data-view="progress"] th:first-child { width:36%; }
+        .stock-report-table tbody th { font-size:14px;font-weight:500; }
+        .stock-report-table td { font-size:15px;font-weight:600; }
+        .stock-report-table tbody tr:nth-child(even) { background:var(--surface-raised); }
+        .stock-report-table #reportTotals tr { background:var(--surface-raised); }
+        .stock-report-table #reportTotals th,.stock-report-table #reportTotals td { font-weight:800;border-bottom:2px solid var(--line); }
+        .report-free { color:#a8efd0;font-weight:800; }
         :root[data-theme="light"] .report-free { color:#216b51; }
         .report-negative { color:#ffbdad!important; }
         :root[data-theme="light"] .report-negative { color:#a12e31!important; }
         .report-zero { color:var(--muted); }
+        .stock-report-table .report-remaining { background:rgba(80,170,120,.07); }
         @media(max-width:420px) {
             .report-table-panel { padding:9px; }
             .stock-report-table th:first-child { width:40%; }
+            .stock-report-table[data-view="progress"] th:first-child { width:32%; }
             .stock-report-table td,.stock-report-table th { padding:9px 3px; }
-            .stock-report-table td { font-size:14px; }
+            .stock-report-table tbody th,.stock-report-table td { font-size:13px; }
             .stock-report-table thead th { font-size:10px; }
-            .report-overview-grid b { font-size:23px; }
-            .report-overview-grid small { font-size:11px; }
-            .report-group-button { font-size:12px;gap:3px; }
-            .report-member th { padding-left:12px; }
-            .report-breakdown td { padding-left:12px;font-size:11px; }
         }
 
 </style>
@@ -674,28 +657,16 @@
         </section>
         <section id="report" class="hidden">
             <h2>物料统计</h2>
-            <div class="panel report-overview">
-                <div class="report-overview-grid">
-                    <div><small>总库存（扣减前）</small><b id="reportGross">0</b></div>
-                    <div><small>已安排送出</small><b id="reportOut">0</b></div>
-                    <div><small>可继续互换</small><b id="reportFree" class="report-free">0</b></div>
-                </div>
-                <div class="report-status-line"><span id="reportOutgoingSplit">互换 0 · 销售 0</span></div>
-                <details class="report-status-details">
-                    <summary>查看送出进度</summary>
-                    <div class="report-status-grid">
-                        <div>待打包 <b id="reportWaiting">0</b></div>
-                        <div>已打包 <b id="reportPacked">0</b></div>
-                        <div>已邮寄 <b id="reportShipped">0</b></div>
-                        <div>已完成 <b id="reportCompleted">0</b></div>
-                    </div>
-                </details>
-            </div>
             <div class="panel report-table-panel">
-                <div class="report-controls"><input id="reportStockSearch" class="search" type="search" placeholder="搜索物料" aria-label="搜索统计物料" oninput="renderStockReport()"><button type="button" id="reportExpandAll" class="btn alt" onclick="toggleAllStockReportGroups()">展开全部</button></div>
-                <p class="note report-table-note">点击类别查看 GD／TY／DS 单项和互换、销售进度。</p>
-                <table class="stock-report-table">
-                    <thead><tr><th scope="col">物料类别</th><th scope="col">总库存</th><th scope="col">已安排</th><th scope="col">可继续</th></tr></thead>
+                <div class="report-views" id="reportViews" role="group" aria-label="统计显示方式">
+                    <button type="button" data-stock-view="balance" aria-pressed="true" onclick="setStockReportView('balance')">库存</button>
+                    <button type="button" data-stock-view="outgoing" aria-pressed="false" onclick="setStockReportView('outgoing')">互换 / 销售</button>
+                    <button type="button" data-stock-view="progress" aria-pressed="false" onclick="setStockReportView('progress')">打包进度</button>
+                </div>
+                <input id="reportStockSearch" class="search" type="search" placeholder="搜索物料名称" aria-label="搜索统计物料" oninput="renderStockReport()">
+                <table class="stock-report-table" id="stockReportTable" data-view="balance">
+                    <thead id="reportHead"><tr><th scope="col">物料</th><th scope="col">总库存</th><th scope="col">已安排</th><th scope="col">剩余可用</th></tr></thead>
+                    <tbody id="reportTotals"></tbody>
                     <tbody id="reportList"></tbody>
                 </table>
             </div>
@@ -704,14 +675,14 @@
                 <p class="note" style="margin:8px 0">按物料数量从多到少排列</p>
                 <div id="receivedList" class="reportGrid"></div>
             </details>
-            <div class="panel">
-                <h2>数据备份与恢复</h2>
+            <details class="panel">
+                <summary style="font-weight:800;cursor:pointer;padding:8px 0">数据备份与恢复</summary>
                 <p class="note">数据会同步到 Firebase；本机也保留一份缓存。首次使用请配置 Firebase、启用 Google 登录并创建 Firestore。登录同一 Google 账号即可在各设备同步。照片与记录分块同步到 Firestore。</p>
                 <div class="row"><button class="btn" onclick="exportJSON()">⬇ 备份 JSON</button><button class="btn alt"
                         onclick="exportCSV()">⬇ 导出 CSV</button></div><label>恢复 JSON 备份（会替换当前所有记录）</label><input
                     type="file" accept=".json,application/json" onchange="importJSON(this)">
                 <hr><button class="btn danger" onclick="clearAll()">清空全部数据</button>
-            </div>
+            </details>
         </section>
         <section id="vipCode" class="hidden">
             <div class="panel">

@@ -263,7 +263,6 @@ function renderMailingTrades() {
 
 // Shared stock balance presentation; keep existing stockTotal() and sums() unchanged.
 // Compact inventory report: gross stock = available + active exchanges + active sales.
-const reportOpenGroups = new Set();
 function stockReportCategory(name) {
     const base = String(name || '').replace(/^(GD|TY|DS)(?=\s|[^\x00-\x7f])\s*/i,'').trim();
     const group = /^杜邦带\s*\([A-D]\)$/i.test(base) ? '杜邦带' : base;
@@ -296,47 +295,28 @@ function inventoryReportData(stocks, source) {
 function stockReportFree(value) {
     return '<span class="report-free '+(value<0?'report-negative':value===0?'report-zero':'')+'">'+value+'</span>';
 }
-function toggleStockReportGroup(button) {
-    const key=button.dataset.reportGroup, open=button.getAttribute('aria-expanded')==='true';
-    if(open)reportOpenGroups.delete(key);else reportOpenGroups.add(key);
-    button.setAttribute('aria-expanded',String(!open));
-    button.closest('tr').classList.toggle('report-expanded',!open);
-    document.querySelectorAll('#reportList [data-report-member]').forEach(row=>{if(row.dataset.reportMember===key)row.hidden=open;});
-    const buttons=[...document.querySelectorAll('#reportList [data-report-group]')];
-    $('reportExpandAll').textContent=buttons.length&&buttons.every(b=>b.getAttribute('aria-expanded')==='true')?'收起全部':'展开全部';
-}
-function toggleAllStockReportGroups() {
-    const buttons=[...document.querySelectorAll('#reportList [data-report-group]')];
-    const open=buttons.some(b=>b.getAttribute('aria-expanded')!=='true');
-    buttons.forEach(b=>{if((b.getAttribute('aria-expanded')==='true')!==open)toggleStockReportGroup(b)});
-    $('reportExpandAll').textContent=open?'收起全部':'展开全部';
+let stockReportView = 'balance';
+const stockReportViews = {
+    balance: [['gross','总库存'],['out','已安排'],['free','剩余可用']],
+    outgoing: [['exchanges','互换'],['sales','销售'],['out','合计']],
+    progress: [['waiting','待打包'],['packed','已打包'],['shipped','已邮寄'],['completed','已完成']]
+};
+function setStockReportView(view) {
+    if(!Object.prototype.hasOwnProperty.call(stockReportViews,view))return;
+    stockReportView=view;
+    renderStockReport();
 }
 function renderStockReport() {
-    const report=inventoryReportData(folderStocks(),db),t=report.total;
-    $('reportGross').textContent=t.gross;
-    $('reportOut').textContent=t.out;
-    $('reportFree').textContent=t.free;
-    $('reportFree').classList.toggle('report-negative',t.free<0);
-    $('reportOutgoingSplit').textContent='互换 '+t.exchanges+' · 销售 '+t.sales;
-    $('reportWaiting').textContent=t.waiting;
-    $('reportPacked').textContent=t.packed;
-    $('reportShipped').textContent=t.shipped;
-    $('reportCompleted').textContent=t.completed;
-    const term=$('reportStockSearch').value.trim().toLowerCase();
-    const groups=report.groups.filter(g=>!term||g.name.toLowerCase().includes(term)||g.items.some(r=>r.name.toLowerCase().includes(term)));
-    $('reportExpandAll').disabled=!groups.length;
-    $('reportExpandAll').textContent=groups.length&&groups.every(g=>!!term||reportOpenGroups.has(activeFolderId+':'+g.name))?'收起全部':'展开全部';
-    $('reportList').innerHTML=groups.map(g=>{
-        const key=activeFolderId+':'+g.name, open=reportOpenGroups.has(key)||!!term, attr=esc(key), qty=r=>'<td>'+r.gross+'</td><td>'+r.out+'</td><td>'+stockReportFree(r.free)+'</td>';
-        const group='<tr class="report-group '+(open?'report-expanded':'')+'"><th scope="row"><button type="button" class="report-group-button" data-report-group="'+attr+'" aria-expanded="'+open+'" onclick="toggleStockReportGroup(this)"><span class="report-chevron" aria-hidden="true">›</span><span>'+esc(g.name)+(g.shortages?'<small class="report-negative"> · '+g.shortages+' 款不足</small>':'')+'</span></button></th>'+qty(g)+'</tr>';
-        const members=g.items.map(r=>{
-            const ex='互换 '+r.exchanges+'（待打包 '+(r.e.agreed+r.e.confirmed)+' · 已打包 '+r.e.packed+(r.e.shipped?' · 已邮寄 '+r.e.shipped:'')+' · 已完成 '+r.e.completed+'）';
-            const sale=r.sales?' · 销售 '+r.sales+'（待打包 '+r.o.waiting+' · 已打包 '+r.o.packed+' · 已完成 '+r.o.completed+'）':' · 销售 0';
-            if(g.items.length===1&&g.name===r.name)return '<tr data-report-member="'+attr+'" class="report-breakdown" '+(open?'':'hidden')+'><td colspan="4">'+ex+sale+'</td></tr>';
-            return '<tr data-report-member="'+attr+'" class="report-member" '+(open?'':'hidden')+'><th scope="row">'+esc(r.name)+'</th>'+qty(r)+'</tr><tr data-report-member="'+attr+'" class="report-breakdown" '+(open?'':'hidden')+'><td colspan="4">'+ex+sale+'</td></tr>';
-        }).join('');
-        return group+members;
-    }).join('')||'<tr><td colspan="4" class="empty">没有符合条件的物料</td></tr>';
+    const report=inventoryReportData(folderStocks(),db);
+    const columns=stockReportViews[stockReportView], term=$('reportStockSearch').value.trim().toLowerCase();
+    const rows=report.groups.flatMap(g=>g.items).filter(r=>!term||r.name.toLowerCase().includes(term)||r.category.toLowerCase().includes(term));
+    document.querySelectorAll('#reportViews [data-stock-view]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.stockView===stockReportView)));
+    $('stockReportTable').dataset.view=stockReportView;
+    $('reportHead').innerHTML='<tr><th scope="col">物料</th>'+columns.map(([,label])=>'<th scope="col">'+label+'</th>').join('')+'</tr>';
+    const cells=r=>columns.map(([key])=>'<td'+(key==='free'?' class="report-remaining"':'')+'>'+(key==='free'?stockReportFree(r[key]):r[key])+'</td>').join('');
+    const total=term?Object.fromEntries(columns.map(([k])=>[k,rows.reduce((n,r)=>n+r[k],0)])):report.total;
+    $('reportTotals').innerHTML='<tr><th scope="row">'+(term?'筛选合计':'全部合计')+'</th>'+cells(total)+'</tr>';
+    $('reportList').innerHTML=rows.map(r=>'<tr><th scope="row">'+esc(r.name)+'</th>'+cells(r)+'</tr>').join('')||'<tr><td colspan="'+(columns.length+1)+'" class="empty">没有符合条件的物料</td></tr>';
 }
 
 function stockBalanceMarkup(stockId) {
