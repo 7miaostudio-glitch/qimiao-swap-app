@@ -342,24 +342,20 @@ function openReportStockPhoto(button) {
 function stockBalanceMarkup(stockId) {
     const total = stockTotal(stockId), { done, pending } = sums(stockId);
     const onHand = total - done, available = onHand - pending;
-    const percent = onHand > 0 ? Math.max(0, Math.min(100, available / onHand * 100)) : 0;
-    const state = available < 0 ? ' shortage' : available === 0 ? ' empty-balance' : '';
-    const bar = onHand > 0
-        ? `<div class="stock-balance-bar" role="img" aria-label="可继续互换 ${Math.max(available,0)}；已预留 ${pending}"><span style="width:${percent}%"></span></div>`
-        : '<div class="stock-balance-bar no-stock" aria-hidden="true"></div>';
-    return `<div class="stock-balance${state}">
-        <div class="stock-balance-hero"><span>可继续互换</span><b>${available}<small> 个</small></b></div>
-        ${available < 0 ? `<div class="stock-balance-warning">库存不足 · 缺 ${-available} 个</div>` : ''}
-        ${bar}
-        <div class="stock-balance-metrics">
-            <div><span>手上库存</span><b>${onHand}</b></div>
-            <div><span>已预留</span><b>${pending}</b></div>
-        </div>
-        <details class="stock-balance-details"><summary>查看详情</summary>
-            <div>库存基数（已扣销售）：<b>${total}</b></div>
-            <div>已完成互换：<b>${done}</b></div>
-        </details>
-    </div>`;
+    return '<div class="stock-compact-metrics"><div><span>手上库存</span><b>'+onHand+'</b></div><div><span>已预留</span><b>'+pending+'</b></div><div><span>剩余可用</span>'+stockReportFree(available)+'</div></div>';
+}
+function openStockListDetail(button) {
+    const stock=folderStocks().find(s=>String(s.id)===button.dataset.stockDetailId);
+    if(!stock)return;
+    const total=stockTotal(stock.id), {done,pending}=sums(stock.id);
+    const onHand=total-done, available=onHand-pending;
+    $('stockDetailTitle').textContent=stock.name;
+    const image=$('stockDetailImage'),photo=packingStockPhoto(stock);
+    image.hidden=!photo;
+    if(photo){image.src=photo;image.alt=stock.name;}else image.removeAttribute('src');
+    $('stockDetailValues').innerHTML='<div><span>库存基数（已扣销售）</span><b>'+total+'</b></div><div><span>已完成互换</span><b>'+done+'</b></div><div><span>手上库存</span><b>'+onHand+'</b></div><div><span>已预留</span><b>'+pending+'</b></div><div><span>剩余可用</span>'+stockReportFree(available)+'</div>';
+    const dialog=$('stockDetailDialog');
+    if(!dialog.open)dialog.showModal();
 }
 
 // Bulk stocktake: TOTAL means gross stock before active sales and exchange deductions.
@@ -418,7 +414,12 @@ function applyBulkStock() {
 
 function renderStockList() {
     renderStockTradeLookup();
-    const sq = $('stockSearch').value.trim().toLowerCase(); $('stockList').innerHTML = folderStocks().filter(s => s.name.toLowerCase().includes(sq)).map(s => { return `<div class="item stock-balance-row" data-stock-row="${esc(s.id)}"><div class="stock-balance-photo">${s.photo ? `<img class="thumb" src="${s.photo}" alt="">` : '<div class="thumb">🎁</div>'}</div><div class="main"><strong>${esc(s.name)}</strong>${stockBalanceMarkup(s.id)}</div><button class="icon" onclick="openStock('${s.id}')" aria-label="编辑">✎</button><button class="icon" type="button" data-stock-handle aria-label="调整 ${esc(s.name)} 的顺序" title="拖动排序，或用上下方向键" style="touch-action:none;cursor:grab;min-width:44px;min-height:44px">☰</button></div>` }).join('') || '<div class="empty">还没有物料，点击「新增」开始 🌸</div>';
+    const sq=$('stockSearch').value.trim().toLowerCase(), stocks=folderStocks().filter(s=>s.name.toLowerCase().includes(sq));
+    $('stockList').innerHTML=stocks.map(s=>{
+        const photo=packingStockPhoto(s), name=esc(s.name), id=esc(String(s.id));
+        const thumb=photo?'<img class="stock-compact-thumb" src="'+photo+'" alt="" loading="lazy" decoding="async" width="36" height="36">':'<span class="stock-compact-placeholder" aria-label="暂无图片">无图</span>';
+        return '<div class="stock-balance-row stock-compact-row" data-stock-row="'+id+'"><button class="stock-compact-name" type="button" data-stock-detail-id="'+id+'" onclick="openStockListDetail(this)" aria-label="查看 '+name+' 的库存详情">'+thumb+'<span>'+name+'</span></button>'+stockBalanceMarkup(s.id)+'<button class="stock-compact-action" type="button" data-stock-edit-id="'+id+'" onclick="openStock(this.dataset.stockEditId)" aria-label="编辑 '+name+'" title="编辑">✎</button><button class="stock-compact-action stock-compact-drag" type="button" data-stock-handle aria-label="调整 '+name+' 的顺序" title="拖动排序，或用上下方向键">☰</button></div>';
+    }).join('')||'<div class="empty">'+(sq?'没有符合搜索条件的物料':'还没有物料，点击「新增」开始')+'</div>';
 }
 
 const stockList = $('stockList');
