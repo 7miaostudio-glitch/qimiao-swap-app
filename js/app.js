@@ -515,6 +515,26 @@ function isWaitingForExchangeItem(trade) {
     return trade.status !== '已取消' && trade.handedOut === true && trade.handedIn !== true;
 }
 
+const tradeFilterIds = ['tradeStatusFilter', 'tradeDateFilter', 'tradeMethodFilter', 'tradeMaterialFilter', 'tradeHandoffFilter', 'tradeSearch'];
+
+function applyTradeFilters() {
+    $('tradeListDisclosure').open = true;
+    renderTradeList();
+}
+
+function clearTradeFilters() {
+    tradeFilterIds.forEach(id => { $(id).value = ''; });
+    applyTradeFilters();
+    $('tradeSearch').focus();
+}
+
+function updateTradeFilterOptions(select, options) {
+    const previous = select.value;
+    select.options.length = 1;
+    select.append(...options);
+    select.value = options.some(option => option.value === previous) ? previous : '';
+}
+
 function renderTradeList() {
     const order = tradeNameOrder();
     const flags = duplicateMarkers(folderTrades());
@@ -522,19 +542,36 @@ function renderTradeList() {
     if (summary) summary.innerHTML = '交换记录名单' + (flags.size ? ' <span style="display:inline-block;background:#b51229;color:white;border-radius:20px;padding:3px 10px;font-size:14px">🚩 重复待核对 · ' + flags.size + ' 条</span>' : '');
     $('tradeOrderAsc')?.setAttribute('aria-pressed', String(order === 'asc'));
     $('tradeOrderDesc')?.setAttribute('aria-pressed', String(order === 'desc'));
-    const methodFilter = $('tradeMethodFilter')?.value || '';
     const allTrades = orderedTrades();
-    const dateFilter = $('tradeDateFilter');
-    if (dateFilter) {
-        const previousDate = dateFilter.value;
-        const dates = [...new Set(allTrades.map(row => row.date).filter(Boolean))].sort();
-        dateFilter.replaceChildren(new Option('全部日期', ''), ...dates.map(value => new Option(formatDate(value), value)));
-        if (allTrades.some(row => !row.date)) dateFilter.add(new Option('未定日期', 'undated'));
-        dateFilter.value = [...dateFilter.options].some(option => option.value === previousDate) ? previousDate : '';
-    }
-    const selectedDate = dateFilter?.value || '';
-    const waitingOnly = $('tradeHandoffFilter').value === 'waiting';
-    const tq = $('tradeSearch').value.trim().toLowerCase(); $('tradeList').innerHTML = allTrades.filter(trade => (!selectedDate || (trade.date || 'undated') === selectedDate) && (!waitingOnly || isWaitingForExchangeItem(trade))).sort((a,b)=>Number(!!flags.get(b)?.pinned)-Number(!!flags.get(a)?.pinned)).filter(t => !methodFilter || (t.method || '邮寄') === methodFilter).filter(t => (t.person + ' ' + t.account + ' ' + (t.igLink || '') + ' ' + (t.phone || '') + ' ' + (t.method || '') + ' ' + (db.stocks.find(s => s.id === t.stockId)?.name || '')).toLowerCase().includes(tq)).map(t => `<div class="item ${statusFieldClass(t.status)}" ${flags.has(t)?'style="border:2px solid #dc243d;border-left-width:6px;padding:10px;border-radius:12px"':''}><div class="main">${exchangeWarning(flags.get(t))}${t.mergedInto ? '<span class="chip">已合并 · 不计库存</span>' : ''}<strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong>${packingAssignmentBadge(t)}${isWaitingForExchangeItem(t) ? '<span class="chip">等对方给我</span>' : t.handedIn === true && t.status !== '已取消' ? '<span class="chip">我已收到</span>' : ''}${t.pickingListDownloaded ? '<span class="chip">✓ 拣货单已下载</span>' : ''}<div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div>${packedDuplicatePair(t, flags.get(t)?.other) ? `<button class="btn alt" type="button" data-trade-id="${esc(t.id)}" data-other-id="${esc(flags.get(t).other.id)}" onclick="mergePackedDuplicate(this)">合并重复</button>` : ''}${t.status === '已完成' ? `<button class="btn alt" type="button" style="flex:none;white-space:nowrap" data-source-id="${esc(t.id)}" onclick="openTradeFollowUp(this.dataset.sourceId)">＋ 追加互换</button>` : ''}<button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || `<div class="empty">${methodFilter || selectedDate || waitingOnly || tq ? '没有符合筛选条件的交换记录' : '还没有交换记录 💌'}</div>`;
+    const dates = [...new Set(allTrades.map(trade => trade.date).filter(Boolean))].sort();
+    const dateOptions = dates.map(date => new Option(formatDate(date), date));
+    if (allTrades.some(trade => !trade.date)) dateOptions.push(new Option('未定日期', 'undated'));
+    updateTradeFilterOptions($('tradeDateFilter'), dateOptions);
+
+    const stockNames = new Map(db.stocks.map(stock => [stock.id, stock.name]));
+    const outgoingByTrade = new Map(allTrades.map(trade => [trade, giveItems(trade)]));
+    const materialIds = [...new Set([...outgoingByTrade.values()].flat().map(item => item.stockId).filter(Boolean))];
+    const materialOptions = materialIds.map(id => new Option(stockNames.get(id) || '已删除物料', id));
+    materialOptions.sort((a, b) => a.text.localeCompare(b.text, 'zh'));
+    updateTradeFilterOptions($('tradeMaterialFilter'), materialOptions);
+
+    const [status, date, method, material, handoff, search] = tradeFilterIds.map(id => $(id).value.trim());
+    const query = search.toLowerCase();
+    const hasFilters = Boolean(status || date || method || material || handoff || query);
+    const matches = allTrades.filter(trade => {
+        const outgoing = outgoingByTrade.get(trade);
+        return (!status || trade.status === status)
+            && (!date || (trade.date || 'undated') === date)
+            && (!method || (trade.method || '邮寄') === method)
+            && (!material || outgoing.some(item => item.stockId === material))
+            && (!handoff || isWaitingForExchangeItem(trade))
+            && (!query || [trade.person, trade.account, trade.igLink, trade.phone, trade.method,
+                ...outgoing.map(item => stockNames.get(item.stockId) || item.name)]
+                .join(' ').toLowerCase().includes(query));
+    }).sort((a, b) => Number(!!flags.get(b)?.pinned) - Number(!!flags.get(a)?.pinned));
+    $('tradeClearFilters').disabled = !hasFilters;
+    $('tradeFilterCount').textContent = hasFilters ? `显示 ${matches.length} / ${allTrades.length} 条互换记录` : `共 ${allTrades.length} 条互换记录`;
+    $('tradeList').innerHTML = matches.map(t => `<div class="item ${statusFieldClass(t.status)}" ${flags.has(t)?'style="border:2px solid #dc243d;border-left-width:6px;padding:10px;border-radius:12px"':''}><div class="main">${exchangeWarning(flags.get(t))}${t.mergedInto ? '<span class="chip">已合并 · 不计库存</span>' : ''}<strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong>${packingAssignmentBadge(t)}${isWaitingForExchangeItem(t) ? '<span class="chip">等对方给我</span>' : t.handedIn === true && t.status !== '已取消' ? '<span class="chip">我已收到</span>' : ''}${t.pickingListDownloaded ? '<span class="chip">✓ 拣货单已下载</span>' : ''}<div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div>${packedDuplicatePair(t, flags.get(t)?.other) ? `<button class="btn alt" type="button" data-trade-id="${esc(t.id)}" data-other-id="${esc(flags.get(t).other.id)}" onclick="mergePackedDuplicate(this)">合并重复</button>` : ''}${t.status === '已完成' ? `<button class="btn alt" type="button" style="flex:none;white-space:nowrap" data-source-id="${esc(t.id)}" onclick="openTradeFollowUp(this.dataset.sourceId)">＋ 追加互换</button>` : ''}<button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || `<div class="empty">${hasFilters ? '没有符合筛选条件的交换记录' : '还没有交换记录 💌'}</div>`;
 }
 
 

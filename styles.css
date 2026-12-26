@@ -529,3 +529,47 @@ textarea:focus {
 #deleteOrder {
     width: calc(100% - 6px) !important;
 }
+
+.tradeFiltersHeader {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.tradeFiltersHeader .btn {
+    flex: none;
+    margin: 0;
+}
+
+.tradeFiltersHeader .btn:disabled {
+    opacity: .55;
+    cursor: default;
+}
+
+.tradeFilterGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+    gap: 12px;
+}
+
+.tradeFilterGrid .tradeFilterSearch {
+    grid-column: 1 / -1;
+}
+
+.tradeFilterGrid label {
+    display: block;
+    margin: 0 0 5px;
+}
+
+.tradeFilterGrid input,
+.tradeFilterGrid select {
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+}
+
+#tradeFilterCount {
+    margin: 12px 0 0;
+}

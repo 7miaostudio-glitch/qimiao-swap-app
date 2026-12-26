@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="theme-color" content="#231815">
     <title>QIMIAO STUDIO FREEBIES EXCHANGE</title>
-    <link rel="stylesheet" href="./styles.css?v=vip-code-tab">
+    <link rel="stylesheet" href="./styles.css?v=trade-filters-1">
     <link rel="icon" type="image/png" href="https://cdn.jsdelivr.net/npm/emoji-datasource-apple@16.0.0/img/apple/64/1f4e6.png">
 <style>
         .tradeActions { display:flex; gap:8px; flex:none }
@@ -430,10 +430,39 @@
                         class="btn alt" onclick="closeTrade()">取消</button></div><button class="btn danger hidden"
                     style="width:100%;margin-top:10px" id="deleteTrade" onclick="deleteTrade()">删除此记录</button>
             </div>
-            <div class="row" style="margin:8px 0"><label for="tradeMethodFilter" style="white-space:nowrap">交换方式筛选</label><select id="tradeMethodFilter" onchange="document.getElementById('tradeListDisclosure').open=true;renderTradeList()"><option value="">全部</option><option value="邮寄">📮 邮寄</option><option value="场地互换">🤝 场地互换</option></select></div>
-            <div class="row" style="margin:8px 0"><label for="tradeDateFilter" style="white-space:nowrap">交换日期筛选</label><select id="tradeDateFilter" onchange="document.getElementById('tradeListDisclosure').open=true;renderTradeList()"><option value="">全部日期</option></select></div>
-            <div class="row" style="margin:8px 0"><label for="tradeHandoffFilter">物料交接筛选</label><select id="tradeHandoffFilter" onchange="document.getElementById('tradeListDisclosure').open=true;renderTradeList()"><option value="">全部交接状态</option><option value="waiting">等对方给我</option></select></div>
-            <input class="search" id="tradeSearch" placeholder="🔎 搜索对方账号 / 物料" oninput="document.getElementById('tradeListDisclosure').open=true;render()">
+            <section class="panel tradeFilters" aria-label="互换筛选">
+                <div class="tradeFiltersHeader">
+                    <strong>筛选互换记录</strong>
+                    <button class="btn alt" type="button" id="tradeClearFilters" onclick="clearTradeFilters()" disabled>清除筛选</button>
+                </div>
+                <div class="tradeFilterGrid">
+                    <div class="tradeFilterSearch">
+                        <label for="tradeSearch">搜索记录</label>
+                        <input type="search" id="tradeSearch" placeholder="名字、账号、电话或送出物料" oninput="applyTradeFilters()">
+                    </div>
+                    <div>
+                        <label for="tradeStatusFilter">互换状态</label>
+                        <select id="tradeStatusFilter" onchange="applyTradeFilters()"><option value="">全部状态</option><option value="已约定">已约定</option><option value="已确认">已确认</option><option value="已打包">已打包</option><option value="已邮寄">已邮寄</option><option value="已完成">已完成</option><option value="已取消">已取消</option></select>
+                    </div>
+                    <div>
+                        <label for="tradeDateFilter">互换日期</label>
+                        <select id="tradeDateFilter" onchange="applyTradeFilters()"><option value="">全部日期</option></select>
+                    </div>
+                    <div>
+                        <label for="tradeMethodFilter">互换方式</label>
+                        <select id="tradeMethodFilter" onchange="applyTradeFilters()"><option value="">全部方式</option><option value="邮寄">📮 邮寄</option><option value="场地互换">🤝 场地互换</option></select>
+                    </div>
+                    <div>
+                        <label for="tradeMaterialFilter">送出物料</label>
+                        <select id="tradeMaterialFilter" onchange="applyTradeFilters()"><option value="">全部送出物料</option></select>
+                    </div>
+                    <div>
+                        <label for="tradeHandoffFilter">物料交接</label>
+                        <select id="tradeHandoffFilter" onchange="applyTradeFilters()"><option value="">全部交接状态</option><option value="waiting">等对方给我</option></select>
+                    </div>
+                </div>
+                <p id="tradeFilterCount" class="muted" role="status"></p>
+            </section>
             <details class="panel" id="tradeListDisclosure"><summary style="font-weight:800;cursor:pointer;padding:8px 0">交换记录名单</summary><div id="tradeList" style="margin-top:10px"></div></details>
         </section>
         <section id="orders" class="hidden">
