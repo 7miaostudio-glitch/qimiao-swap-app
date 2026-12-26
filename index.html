@@ -389,6 +389,17 @@
                 <h2>我的物料 📦</h2>
                 <button class="btn" type="button" onclick="openStock()">＋ 新增</button>
             </div><input class="search" id="stockSearch" placeholder="🔎 搜索物料名称" oninput="render()">
+            <details class="panel" id="bulkStockDetails">
+                <summary style="cursor:pointer;font-weight:700">批量调整库存</summary>
+                <p class="note">从 Google Sheet 复制「物料名称」和「TOTAL（总数量，未扣销售与互换）」两列，每行一项，以 Tab 分隔。只会调整已填写的物料，未列出的库存保持不变。</p>
+                <label for="bulkStockText">物料名称 + TOTAL</label>
+                <textarea id="bulkStockText" rows="5" placeholder="GD烧酒杯&#9;76&#10;TY烧酒杯&#9;78" oninput="clearBulkStockPreview()"></textarea>
+                <div class="row" style="margin-top:10px">
+                    <button class="btn alt" type="button" onclick="previewBulkStock()">核对数量</button>
+                    <button class="btn" type="button" id="bulkStockApply" onclick="applyBulkStock()" disabled>确认批量保存</button>
+                </div>
+                <div id="bulkStockPreview" aria-live="polite" class="muted" style="margin-top:8px"></div>
+            </details>
             <div id="stockList"></div>
             <div id="stockForm" class="panel hidden">
                 <h2 id="stockFormTitle">新增物料</h2><input type="hidden" id="stockId">

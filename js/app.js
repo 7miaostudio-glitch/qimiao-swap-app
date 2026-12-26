@@ -285,6 +285,60 @@ function stockBalanceMarkup(stockId) {
     </div>`;
 }
 
+// Bulk stocktake: TOTAL means gross stock before active sales and exchange deductions.
+let bulkStockPreviewKey = '';
+function clearBulkStockPreview() {
+    bulkStockPreviewKey = '';
+    $('bulkStockApply').disabled = true;
+    $('bulkStockPreview').textContent = '';
+}
+function bulkStockPlan(text, source = db, folderId = activeFolderId) {
+    const rows = [], errors = [], seen = new Set();
+    const stocks = source.stocks.filter(s => s.folderId === folderId);
+    const lines = String(text).split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+        if (!lines[i].trim()) continue;
+        const fields = lines[i].split('\t').map(x => x.trim());
+        if (i === 0 && /^(物料名称(?:\s*\(Item\))?|Item)$/i.test(fields[0]) && /^TOTAL(?:\s+AMOUNT)?$/i.test(fields[1] || '')) continue;
+        if (fields.length !== 2 || !fields[0] || !/^\d+$/.test(fields[1])) { errors.push('第 ' + (i+1) + ' 行：需要物料名称和有效的整数 TOTAL'); continue; }
+        const [name, raw] = fields, target = Number(raw);
+        if (!Number.isSafeInteger(target)) { errors.push(name + '：数量无效'); continue; }
+        if (seen.has(name)) { errors.push(name + '：重复物料'); continue; } seen.add(name);
+        const matches = stocks.filter(s => s.name === name);
+        if (matches.length !== 1) { errors.push(name + '：当前演唱会中找不到唯一匹配'); continue; }
+        const s = matches[0], sale = source.orders.filter(o => o.type === 'sale' && o.status !== '已取消').reduce((sum,o) => sum + saleItems(o).filter(x=>x.stockId===s.id).reduce((n,x)=>n+num(x.qty),0),0);
+        const net = stockTotal(s.id,source), gross = net + sale, counts = sums(s.id,source);
+        const nextQty = num(s.qty) + (target - gross), nextNet = target - sale, available = nextNet - counts.done - counts.pending;
+        if (!Number.isSafeInteger(nextQty) || nextQty < 0 || available < 0) { errors.push(name + '：TOTAL 低于已销售／已安排互换或不能通过初始数量调整'); continue; }
+        rows.push({id:s.id,name,oldQty:num(s.qty),gross,target,nextQty,sale,done:counts.done,pending:counts.pending,available});
+    }
+    if (!rows.length && !errors.length) errors.push('请粘贴至少一行物料资料。');
+    return {rows,errors};
+}
+function previewBulkStock() {
+    clearBulkStockPreview();
+    const plan = bulkStockPlan($('bulkStockText').value);
+    if (plan.errors.length) { $('bulkStockPreview').textContent = plan.errors.join('；'); return; }
+    const changed = plan.rows.filter(r=>r.oldQty!==r.nextQty);
+    bulkStockPreviewKey = JSON.stringify(plan.rows);
+    $('bulkStockPreview').innerHTML = '<b>已核对 '+plan.rows.length+' 种；需修改 '+changed.length+' 种</b><div style="overflow:auto;max-height:260px;margin-top:8px"><table style="width:100%;text-align:left;border-collapse:collapse"><thead><tr><th>物料</th><th>原 TOTAL</th><th>新 TOTAL</th><th>可继续互换</th></tr></thead><tbody>'+plan.rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.gross+'</td><td>'+r.target+'</td><td>'+r.available+'</td></tr>').join('')+'</tbody></table></div>';
+    $('bulkStockApply').disabled = changed.length === 0;
+}
+function applyBulkStock() {
+    const plan = bulkStockPlan($('bulkStockText').value);
+    if (plan.errors.length || JSON.stringify(plan.rows) !== bulkStockPreviewKey) { clearBulkStockPreview(); $('bulkStockPreview').textContent = '库存或互换资料已变化，请重新核对后保存。'; return; }
+    const changed = plan.rows.filter(r=>r.oldQty!==r.nextQty);
+    if (!changed.length) return;
+    for (const r of changed) db.stocks.find(s=>s.id===r.id).qty = r.nextQty;
+    if (!persist()) {
+        for (const r of changed) db.stocks.find(s=>s.id===r.id).qty = r.oldQty;
+        render(); clearBulkStockPreview(); $('bulkStockPreview').textContent = '保存失败，已恢复原库存。'; return;
+    }
+    clearBulkStockPreview();
+    $('bulkStockText').value = '';
+    $('bulkStockPreview').textContent = '已保存 '+changed.length+' 种物料库存；请查看页面顶部 Firebase 同步状态。';
+}
+
 function renderStockList() {
     renderStockTradeLookup();
     const sq = $('stockSearch').value.trim().toLowerCase(); $('stockList').innerHTML = folderStocks().filter(s => s.name.toLowerCase().includes(sq)).map(s => { return `<div class="item stock-balance-row" data-stock-row="${esc(s.id)}"><div class="stock-balance-photo">${s.photo ? `<img class="thumb" src="${s.photo}" alt="">` : '<div class="thumb">🎁</div>'}</div><div class="main"><strong>${esc(s.name)}</strong>${stockBalanceMarkup(s.id)}</div><button class="icon" onclick="openStock('${s.id}')" aria-label="编辑">✎</button><button class="icon" type="button" data-stock-handle aria-label="调整 ${esc(s.name)} 的顺序" title="拖动排序，或用上下方向键" style="touch-action:none;cursor:grab;min-width:44px;min-height:44px">☰</button></div>` }).join('') || '<div class="empty">还没有物料，点击「新增」开始 🌸</div>';
