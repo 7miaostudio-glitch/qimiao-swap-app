@@ -960,7 +960,7 @@ function renderPackingPhotoPanel(trade) {
     }
     $('packingMarkPacked').hidden = !photo || staffPhoto || cancelled || ['已打包','已邮寄','已完成'].includes(trade.status);
     $('packingMarkPacked').disabled = busy;
-    $('packingPhotoReplace').hidden = !count || staffPhoto;
+    $('packingPhotoReplace').hidden = !count || (staffPhoto && !document.body.classList.contains('studio-owner'));
     $('packingPhotoUpload').disabled ||= staffPhoto && count >= 3;
     $('packingPhotoSnap').disabled ||= staffPhoto && count >= 3;
     $('packingPhotoSend').hidden = !work?.retry || busy;
@@ -1027,7 +1027,7 @@ function bindPackingPhotoPanel() {
         if (!files.length || selection?.input !== input) return;
         const trade = db.trades.find(record => record.id === selection.tradeId);
         if (!trade || trade.status === '已取消' || packingPhotoWork.get(trade.id)?.busy) return;
-        if (selection.replace && trade.packingStaffJobId && trade.packingPhoto) return;
+        if (selection.replace && trade.packingStaffJobId && trade.packingPhoto && !document.body.classList.contains('studio-owner')) return;
         const previousCount = selection.replace ? 0 : savedPackingPhotoCount(trade);
         const error = previousCount + files.length > 3 ? '每笔最多 3 张照片。请选择较少照片。' :
             files.some(file => file.size > packingPhotoMaxBytes) ? '单张照片最多 300 MB，请选择较小的照片。' : '';
