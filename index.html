@@ -444,6 +444,24 @@
             <p class="note">进货会增加库存；销售给客人后会自动扣减库存。</p>
             <div id="orderCount" class="muted"></div>
             <div id="orderList"></div>
+            <section id="orderPackingPanel" class="panel" aria-labelledby="orderPackingTitle" hidden>
+                <div class="sectionTitle">
+                    <h2 id="orderPackingTitle">订单打包 SOP</h2>
+                    <button class="btn alt" type="button" id="closeOrderPacking">关闭</button>
+                </div>
+                <p id="orderPackingRecipient"></p>
+                <button class="btn alt" type="button" id="orderPickingPdf">下载 A6 拣货单 PDF</button>
+                <p id="orderPickingProgress" role="status"></p>
+                <ul id="orderPickingItems" class="staff-picking-items"></ul>
+                <div class="row">
+                    <button id="orderPackingUpload" class="btn alt" type="button" disabled>上传照片</button>
+                    <button id="orderPackingCamera" class="btn alt" type="button" disabled>拍照</button>
+                </div>
+                <input id="orderPackingFiles" type="file" accept="image/*" multiple hidden>
+                <input id="orderPackingCapture" type="file" accept="image/*" capture="environment" hidden>
+                <p id="orderPackingStatus" role="status"></p>
+                <img id="orderPackingPreview" class="staff-packing-preview" alt="订单打包照片" hidden>
+            </section>
             <div id="orderForm" class="panel hidden">
                 <h2 id="orderFormTitle">新增补货订单</h2>
                 <input type="hidden" id="orderId">
