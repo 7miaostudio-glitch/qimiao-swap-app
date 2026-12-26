@@ -5,7 +5,9 @@
 function statusPillClass(status) { return status === '已完成' ? 'status-complete' : status === '已取消' ? 'status-cancelled' : '' }
 function statusFieldClass(status) { return status === '已完成' ? 'field-complete' : status === '已取消' ? 'field-cancelled' : '' }
 
-function go(id) { document.querySelectorAll('.tab[data-tab]').forEach(button => { const active = button.dataset.tab === id; $(button.dataset.tab).classList.toggle('hidden', !active); button.classList.toggle('active', active) }); window.scrollTo(0, 0); render() }
+function go(id) {
+    if (id === 'packing' && $('packing').classList.contains('hidden')) $('pickingTrade').value = '';
+    document.querySelectorAll('.tab[data-tab]').forEach(button => { const active = button.dataset.tab === id; $(button.dataset.tab).classList.toggle('hidden', !active); button.classList.toggle('active', active) }); window.scrollTo(0, 0); render() }
 
 let packingAssignments = new Map();
 window.packingAssignees = id => packingAssignments.get(String(id)) || '';
@@ -1109,10 +1111,10 @@ function renderPickingPage() {
         query: search?.value.trim().normalize('NFKC').toLowerCase() || '',
         date: date?.value, method: method?.value, status: status?.value
     });
-    select.replaceChildren(new Option(trades.length ? '请选择交换记录' : '没有符合的交换记录', ''), ...trades.map(trade =>
+    select.replaceChildren(new Option(trades.length ? '请选择打包交换记录' : '没有符合的交换记录', ''), ...trades.map(trade =>
         new Option([trade.person, formatDate(trade.date), trade.status, packingAssignmentLabel(trade), trade.pickingListDownloaded && '✓ 拣货单已下载'].filter(Boolean).join(' · '), trade.id)
     ));
-    select.value = trades.some(trade => trade.id === current) ? current : trades[0]?.id || '';
+    select.value = trades.some(trade => trade.id === current) ? current : '';
     select.onchange = showPickingTrade;
     if (search) search.oninput = renderPickingPage;
     for (const filter of [date, method, status]) {
