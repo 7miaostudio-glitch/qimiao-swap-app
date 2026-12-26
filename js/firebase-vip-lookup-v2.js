@@ -780,6 +780,8 @@ if (!dataApiReady) {
       <p>找到对方，点「生成登录链接」，完整通知将自动弹出，点「复制完整通知」即可私发。之后也可在名单中重新复制链接和 4 位 PIN。更新前生成的旧 PIN 可从之前保存的通知找回。</p>
       <p role="status" data-invite-status></p>
       <label>找互换对象<input type="search" data-guest-search placeholder="输入名字、IG 或号码"></label>
+      <details style="margin:4px 0">
+        <summary style="cursor:pointer;padding:5px 0;font-weight:650">筛选</summary>
       <div class="row" style="flex-wrap:wrap;gap:10px">
         <label>交换日期<select data-guest-filter="date"><option value="">全部日期</option></select></label>
         <label>交换方式<select data-guest-filter="method"><option value="">全部方式</option></select></label>
@@ -788,6 +790,7 @@ if (!dataApiReady) {
       </div>
       <label><input type="checkbox" style="width:auto" data-guest-no-photo disabled> 只看未上传照片</label>
       <button type="button" class="btn alt" data-guest-reset>重置筛选</button>
+      </details>
       <p role="status" data-guest-count></p>
       <p data-no-guests hidden>找不到符合的互换记录。</p>
       <div data-existing-roster></div>`;
