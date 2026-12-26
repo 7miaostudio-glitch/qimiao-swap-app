@@ -31,7 +31,7 @@ function packingAssignmentBadge(trade) {
     return label ? '<span class="chip">' + esc(label) + '</span>' : '';
 }
 
-function render() { updateTradePackingAssignment(); renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); renderTradeList(); if ($('packing') && !$('packing').classList.contains('hidden')) renderPickingPage(); $('reportList').innerHTML = folderStocks().map(s => { const a = sums(s.id); return `<div class="panel"><strong>${esc(s.name)}</strong><div class="summary" style="margin-top:9px">库存总数：${stockTotal(s.id)}　｜　已交换：${a.done}<br>待完成：${a.pending}　｜　实际剩余：${stockTotal(s.id) - a.done}<br><b>可交换：${stockTotal(s.id) - a.done - a.pending}</b></div></div>` }).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades() }
+function render() { updateTradePackingAssignment(); renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); renderTradeList(); if ($('packing') && !$('packing').classList.contains('hidden')) renderPickingPage(); $('reportList').innerHTML = folderStocks().map(s => `<div class="panel stock-report-card"><strong>${esc(s.name)}</strong>${stockBalanceMarkup(s.id)}</div>`).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades() }
 
 
 
@@ -261,9 +261,33 @@ function renderMailingTrades() {
 
 
 
+// Shared stock balance presentation; keep existing stockTotal() and sums() unchanged.
+function stockBalanceMarkup(stockId) {
+    const total = stockTotal(stockId), { done, pending } = sums(stockId);
+    const onHand = total - done, available = onHand - pending;
+    const percent = onHand > 0 ? Math.max(0, Math.min(100, available / onHand * 100)) : 0;
+    const state = available < 0 ? ' shortage' : available === 0 ? ' empty-balance' : '';
+    const bar = onHand > 0
+        ? `<div class="stock-balance-bar" role="img" aria-label="可继续互换 ${Math.max(available,0)}；已预留 ${pending}"><span style="width:${percent}%"></span></div>`
+        : '<div class="stock-balance-bar no-stock" aria-hidden="true"></div>';
+    return `<div class="stock-balance${state}">
+        <div class="stock-balance-hero"><span>可继续互换</span><b>${available}<small> 个</small></b></div>
+        ${available < 0 ? `<div class="stock-balance-warning">库存不足 · 缺 ${-available} 个</div>` : ''}
+        ${bar}
+        <div class="stock-balance-metrics">
+            <div><span>手上库存</span><b>${onHand}</b></div>
+            <div><span>已预留</span><b>${pending}</b></div>
+        </div>
+        <details class="stock-balance-details"><summary>查看详情</summary>
+            <div>库存基数（已扣销售）：<b>${total}</b></div>
+            <div>已完成互换：<b>${done}</b></div>
+        </details>
+    </div>`;
+}
+
 function renderStockList() {
     renderStockTradeLookup();
-    const sq = $('stockSearch').value.trim().toLowerCase(); $('stockList').innerHTML = folderStocks().filter(s => s.name.toLowerCase().includes(sq)).map(s => { const a = sums(s.id); return `<div class="item" data-stock-row="${esc(s.id)}"><div>${s.photo ? `<img class="thumb" src="${s.photo}" alt="">` : '<div class="thumb">🎁</div>'}</div><div class="main"><strong>${esc(s.name)}</strong><div class="muted">库存 ${stockTotal(s.id)} · 已交换 ${a.done} · 待完成 ${a.pending}</div><div class="chip">可交换 ${stockTotal(s.id) - a.done - a.pending}</div></div><button class="icon" onclick="openStock('${s.id}')" aria-label="编辑">✎</button><button class="icon" type="button" data-stock-handle aria-label="调整 ${esc(s.name)} 的顺序" title="拖动排序，或用上下方向键" style="touch-action:none;cursor:grab;min-width:44px;min-height:44px">☰</button></div>` }).join('') || '<div class="empty">还没有物料，点击「新增」开始 🌸</div>';
+    const sq = $('stockSearch').value.trim().toLowerCase(); $('stockList').innerHTML = folderStocks().filter(s => s.name.toLowerCase().includes(sq)).map(s => { return `<div class="item stock-balance-row" data-stock-row="${esc(s.id)}"><div class="stock-balance-photo">${s.photo ? `<img class="thumb" src="${s.photo}" alt="">` : '<div class="thumb">🎁</div>'}</div><div class="main"><strong>${esc(s.name)}</strong>${stockBalanceMarkup(s.id)}</div><button class="icon" onclick="openStock('${s.id}')" aria-label="编辑">✎</button><button class="icon" type="button" data-stock-handle aria-label="调整 ${esc(s.name)} 的顺序" title="拖动排序，或用上下方向键" style="touch-action:none;cursor:grab;min-width:44px;min-height:44px">☰</button></div>` }).join('') || '<div class="empty">还没有物料，点击「新增」开始 🌸</div>';
 }
 
 const stockList = $('stockList');

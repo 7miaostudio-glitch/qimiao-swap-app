@@ -122,7 +122,45 @@
         #tradeTrackingField { display: none }
         #tradeMethod:has(option[value="邮寄"]:checked) + #tradeTrackingField { display: block }
         #tradeForm:has(#tradeMethod option[value="邮寄"]:checked) #tradeDateField { display: none }
-    </style>
+    
+        /* Simplified stock balance cards, shared by the materials and report pages. */
+        .stock-balance { margin-top:8px; min-width:0; font-variant-numeric:tabular-nums; --stock-free:#83c7a9; --stock-reserved:#e5b4a0; --stock-value:#a8efd0; --stock-alert:#ffbdad; }
+        :root[data-theme="light"] .stock-balance { --stock-value:#216b51; --stock-alert:#a12e31; }
+        .stock-balance-hero { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:2px 10px; }
+        .stock-balance-hero > span { font-size:12px; color:var(--muted); font-weight:600; }
+        .stock-balance-hero > b { color:var(--stock-value); font-size:29px; font-weight:800; line-height:1.15; }
+        .stock-balance-hero small { font-size:12px; font-weight:600; }
+        .stock-balance.shortage .stock-balance-hero > b, .stock-balance-warning { color:var(--stock-alert); }
+        .stock-balance.empty-balance .stock-balance-hero > b { color:var(--muted); }
+        .stock-balance-warning { font-size:12px; font-weight:700; margin-top:5px; }
+        .stock-balance-bar { height:8px; background:var(--stock-reserved); border-radius:99px; overflow:hidden; margin:10px 0; }
+        .stock-balance-bar > span { display:block; height:100%; background:var(--stock-free); }
+        .stock-balance-bar.no-stock { background:var(--line); }
+        .stock-balance-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+        .stock-balance-metrics > div { display:grid; gap:2px; min-width:0; }
+        .stock-balance-metrics span { font-size:12px; color:var(--muted); }
+        .stock-balance-metrics b { font-size:20px; overflow-wrap:anywhere; }
+        .stock-balance-metrics > div:last-child span::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--stock-reserved); margin-right:4px; vertical-align:1px; }
+        .stock-balance-details { margin-top:9px; border-top:1px solid var(--line); padding-top:7px; color:var(--muted); font-size:12px; line-height:1.5; }
+        .stock-balance-details summary { cursor:pointer; font-weight:600; padding:3px 0; }
+        .stock-balance-details[open] summary { margin-bottom:5px; }
+        .stock-report-card > strong { display:block; overflow-wrap:anywhere; }
+        #reportList { grid-template-columns:repeat(3,minmax(0,1fr)); }
+        #stockList .stock-balance-row { align-items:flex-start; }
+        #stockList .stock-balance-row > .icon { flex-shrink:0; }
+        @media(max-width:640px) { #reportList { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+        @media(max-width:420px) {
+            #stockList .stock-balance-row { display:grid; grid-template-columns:44px minmax(0,1fr) 44px 44px; gap:8px; padding:12px; }
+            #stockList .stock-balance-row .main { grid-column:1/-1; grid-row:2; }
+            #stockList .stock-balance-row > .icon { grid-row:1; }
+            #stockList .stock-balance-row > .icon:nth-of-type(1) { grid-column:3; }
+            #stockList .stock-balance-row > .icon:nth-of-type(2) { grid-column:4; }
+            #stockList .stock-balance-photo .thumb { width:44px; height:44px; }
+            .stock-balance-hero > b { font-size:27px; }
+        }
+        @media(max-width:350px) { #reportList { grid-template-columns:1fr; } }
+
+</style>
     <style>
         [hidden], body:not(.studio-owner) .studio-owner-only { display:none !important }
         #studioLogin, #studioStaff { padding-top:24px }
