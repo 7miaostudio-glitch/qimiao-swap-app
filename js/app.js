@@ -350,6 +350,7 @@ function openStockListDetail(button) {
     const total=stockTotal(stock.id), {done,pending}=sums(stock.id);
     const onHand=total-done, available=onHand-pending;
     $('stockDetailTitle').textContent=stock.name;
+    $('stockDetailEdit').dataset.stockEditId=String(stock.id);
     const image=$('stockDetailImage'),photo=packingStockPhoto(stock);
     image.hidden=!photo;
     if(photo){image.src=photo;image.alt=stock.name;}else image.removeAttribute('src');
@@ -432,7 +433,7 @@ function stockCatalogMarkup(stocks,sq) {
             const variant=category==='杜邦带'?String(s.name).match(/\(([A-D])\)$/i):null;
             const shortName=member?member[1].toUpperCase():variant?variant[1].toUpperCase():(s.name===category?'':s.name);
             const image=photo?'<img class="stock-catalog-image" src="'+photo+'" alt="" loading="lazy" decoding="async">':'<span class="stock-catalog-noimage">无图</span>';
-            return '<article class="stock-catalog-card"><button class="stock-catalog-detail" type="button" data-stock-detail-id="'+id+'" onclick="openStockListDetail(this)" aria-label="查看 '+name+' 的库存详情"><span class="stock-catalog-frame">'+image+'</span>'+(shortName?'<span class="stock-catalog-name">'+esc(shortName)+'</span>':'')+'<span class="stock-catalog-quantity"><small>剩余可用</small>'+stockReportFree(available)+'</span></button><button class="stock-catalog-edit" type="button" data-stock-edit-id="'+id+'" onclick="openStock(this.dataset.stockEditId)" aria-label="编辑 '+name+'">编辑</button></article>';
+            return '<article class="stock-catalog-card"><button class="stock-catalog-detail" type="button" data-stock-detail-id="'+id+'" onclick="openStockListDetail(this)" aria-label="查看 '+name+' 的库存详情，剩余可用 '+available+'"><span class="stock-catalog-frame">'+image+'</span><span class="stock-catalog-meta">'+(shortName?'<span class="stock-catalog-name">'+esc(shortName)+'</span>':'')+stockReportFree(available)+'</span></button></article>';
         }).join('')+'</div></section>';
     }).join('')||'<div class="empty">'+(sq?'没有符合搜索条件的物料':'还没有物料，点击「新增」开始')+'</div>';
 }
@@ -442,6 +443,7 @@ function renderStockList() {
     const list=$('stockList'),sortButton=$('stockCatalogSort');
     list.classList.toggle('stock-catalog-view',!stockCatalogSorting);
     $('stockCatalogListHeader').hidden=!stockCatalogSorting;
+    $('stockCatalogQtyLabel').hidden=stockCatalogSorting;
     sortButton.setAttribute('aria-pressed',String(stockCatalogSorting));
     sortButton.textContent=stockCatalogSorting?'完成排序':'调整排序';
     if(!stockCatalogSorting){list.innerHTML=stockCatalogMarkup(stocks,sq);return;}
