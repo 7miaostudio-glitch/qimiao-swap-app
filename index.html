@@ -574,9 +574,9 @@
                         class="btn alt" onclick="closeTrade()">取消</button></div><button class="btn danger hidden"
                     style="width:100%;margin-top:10px" id="deleteTrade" onclick="deleteTrade()">删除此记录</button>
             </div>
-            <section class="panel tradeFilters" aria-label="互换筛选">
-                <div class="tradeFiltersHeader">
-                    <strong>筛选互换记录</strong>
+            <details class="panel tradeFilters" aria-label="互换筛选">
+                <summary style="font-weight:800;cursor:pointer;padding:8px 0">筛选互换记录</summary>
+                <div class="tradeFiltersHeader" style="justify-content:flex-end;margin-top:8px">
                     <button class="btn alt" type="button" id="tradeClearFilters" onclick="clearTradeFilters()" disabled>清除筛选</button>
                 </div>
                 <div class="tradeFilterGrid">
@@ -606,7 +606,7 @@
                     </div>
                 </div>
                 <p id="tradeFilterCount" class="muted" role="status"></p>
-            </section>
+            </details>
             <details class="panel" id="tradeListDisclosure"><summary style="font-weight:800;cursor:pointer;padding:8px 0">交换记录名单</summary><div id="tradeList" style="margin-top:10px"></div></details>
         </section>
         <section id="orders" class="hidden">
