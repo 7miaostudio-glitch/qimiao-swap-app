@@ -947,18 +947,21 @@ function renderPackingPhotoPanel(trade) {
     const count = savedPackingPhotoCount(trade);
     const cancelled = trade.status === '已取消';
     const busy = Boolean(work?.busy);
-    const readOnly = Boolean(trade.packingStaffJobId && photo);
-    $('packingPhotoActions').hidden = readOnly;
+    const staffPhoto = Boolean(trade.packingStaffJobId && photo);
+    $('packingPhotoActions').hidden = false;
+    $('packingPhotoUpload').textContent = count ? '补传照片' : '上传照片';
     $('packingPhotoRecipient').textContent = [trade.person || '未填写交换名字', trade.status, packingAssignmentLabel(trade), trade.packedBy].filter(Boolean).join(' · ');
     $('packingPhotoSelection').textContent = work?.message ||
         (cancelled ? '该交换已取消。' : count ? '已保存 ' + count + ' / 3 张打包照片。' : '尚未选择照片。');
     for (const control of ['packingPhotoUpload', 'packingPhotoSnap', 'packingPhotoReplace', 'packingPhotoSend']) {
-        $(control).disabled = cancelled || busy || readOnly || !giveItems(trade).length;
+        $(control).disabled = cancelled || busy || !giveItems(trade).length;
     }
-    $('packingMarkPacked').hidden = !photo || readOnly || cancelled || ['已打包','已邮寄','已完成'].includes(trade.status);
+    $('packingMarkPacked').hidden = !photo || staffPhoto || cancelled || ['已打包','已邮寄','已完成'].includes(trade.status);
     $('packingMarkPacked').disabled = busy;
-    $('packingPhotoReplace').hidden = !count;
-    $('packingPhotoSend').hidden = !work?.retry || busy || readOnly;
+    $('packingPhotoReplace').hidden = !count || staffPhoto;
+    $('packingPhotoUpload').disabled ||= staffPhoto && count >= 3;
+    $('packingPhotoSnap').disabled ||= staffPhoto && count >= 3;
+    $('packingPhotoSend').hidden = !work?.retry || busy;
 }
 
 async function uploadPackingPhoto(tradeId, work) {
@@ -1022,8 +1025,9 @@ function bindPackingPhotoPanel() {
         if (!files.length || selection?.input !== input) return;
         const trade = db.trades.find(record => record.id === selection.tradeId);
         if (!trade || trade.status === '已取消' || packingPhotoWork.get(trade.id)?.busy) return;
+        if (selection.replace && trade.packingStaffJobId && trade.packingPhoto) return;
         const previousCount = selection.replace ? 0 : savedPackingPhotoCount(trade);
-        const error = previousCount + files.length > 3 ? '每笔最多 3 张照片。请选择较少照片，或点「替换照片」。' :
+        const error = previousCount + files.length > 3 ? '每笔最多 3 张照片。请选择较少照片。' :
             files.some(file => file.size > packingPhotoMaxBytes) ? '单张照片最多 300 MB，请选择较小的照片。' : '';
         if (error) {
             packingPhotoWork.set(trade.id, { message: error });
