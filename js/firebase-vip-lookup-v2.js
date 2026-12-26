@@ -1576,6 +1576,12 @@ if (!dataApiReady) {
             next=await mergeSyncSnapshots(baseline,local,remote.data);
           }
         }
+        if(user.uid === ownerUid && next.trades.some(trade => trade.status === '已确认')) {
+          next = {
+            ...next,
+            trades: next.trades.map(trade => trade.status === '已确认' ? {...trade, status: '已约定'} : trade)
+          };
+        }
         const nextRaw=encode(next);
         if(encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
         const s={uid:user.uid,revision:remote.revision,vip:remote.vip===true};

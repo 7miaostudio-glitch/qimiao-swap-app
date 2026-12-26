@@ -353,7 +353,7 @@
                 <div><label for="staffPickingFilterMethod">交换方式</label>
                     <select id="staffPickingFilterMethod"><option value="">全部方式</option><option>场地互换</option><option>邮寄</option></select></div>
                 <div><label for="staffPickingFilterStatus">交换状态</label>
-                    <select id="staffPickingFilterStatus"><option value="">全部状态</option><option>已约定</option><option>已确认</option><option>已打包</option><option>已邮寄</option><option>已完成</option><option>已取消</option></select></div>
+                    <select id="staffPickingFilterStatus"><option value="">全部状态</option><option>已约定</option><option>已打包</option><option>已邮寄</option><option>已完成</option><option>已取消</option></select></div>
                 <div class="packing-filter-controls">
                     <small id="staffPickingFilterResult" role="status"></small>
                     <button id="staffPickingFilterClear" class="btn alt" type="button">清除筛选</button>
@@ -412,7 +412,7 @@
                 <div><label for="pickingFilterMethod">交换方式</label>
                     <select id="pickingFilterMethod"><option value="">全部方式</option><option>场地互换</option><option>邮寄</option></select></div>
                 <div><label for="pickingFilterStatus">交换状态</label>
-                    <select id="pickingFilterStatus"><option value="">全部状态</option><option>已约定</option><option>已确认</option><option>已打包</option><option>已邮寄</option><option>已完成</option><option>已取消</option></select></div>
+                    <select id="pickingFilterStatus"><option value="">全部状态</option><option>已约定</option><option>已打包</option><option>已邮寄</option><option>已完成</option><option>已取消</option></select></div>
                 <div class="packing-filter-controls">
                     <small id="pickingFilterResult" role="status"></small>
                     <button id="pickingFilterClear" class="btn alt" type="button">清除筛选</button>
@@ -550,7 +550,7 @@
                     <button type="button" class="btn alt" onclick="addTradeRow('get')">＋ 添加收到物料</button>
                     <div class="summary">收到总数：<b id="getTotal">0</b></div>
                     <label class="checkrow"><input id="tradeChecked" type="checkbox" onchange="toggleTradeChecked()"> 已互换</label>
-                    <label>其他状态</label><select id="tradeStatus" onchange="syncTradeChecked()"><option value="已约定">已约定</option><option value="已确认">已确认</option><option value="已打包">已打包</option><option value="已邮寄">已邮寄</option><option value="已完成">已完成</option><option value="已取消">已取消</option></select>
+                    <label>其他状态</label><select id="tradeStatus" onchange="syncTradeChecked()"><option value="已约定">已约定</option><option value="已打包">已打包</option><option value="已邮寄">已邮寄</option><option value="已完成">已完成</option><option value="已取消">已取消</option></select>
                     <fieldset class="fieldGroup" id="tradePhotoCompare" hidden>
                         <legend>对方上传照片</legend>
                         <button class="btn alt" type="button" id="tradePhotoCompareLoad">查看照片并对比</button>
@@ -586,7 +586,7 @@
                     </div>
                     <div>
                         <label for="tradeStatusFilter">互换状态</label>
-                        <select id="tradeStatusFilter" onchange="applyTradeFilters()"><option value="">全部状态</option><option value="已约定">已约定</option><option value="已确认">已确认</option><option value="已打包">已打包</option><option value="已邮寄">已邮寄</option><option value="已完成">已完成</option><option value="已取消">已取消</option></select>
+                        <select id="tradeStatusFilter" onchange="applyTradeFilters()"><option value="">全部状态</option><option value="已约定">已约定</option><option value="已打包">已打包</option><option value="已邮寄">已邮寄</option><option value="已完成">已完成</option><option value="已取消">已取消</option></select>
                     </div>
                     <div>
                         <label for="tradeDateFilter">互换日期</label>
@@ -697,7 +697,6 @@
                 <select id="queryStatus" onchange="renderQuery()">
                     <option value="">全部状态</option>
                     <option value="已约定">已约定</option>
-                    <option value="已确认">已确认</option>
                     <option value="已打包">已打包</option>
                     <option value="已邮寄">已邮寄</option>
                     <option value="已完成">已完成</option>
