@@ -31,7 +31,7 @@ function packingAssignmentBadge(trade) {
     return label ? '<span class="chip">' + esc(label) + '</span>' : '';
 }
 
-function render() { updateTradePackingAssignment(); renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); renderTradeList(); if ($('packing') && !$('packing').classList.contains('hidden')) renderPickingPage(); $('reportList').innerHTML = folderStocks().map(s => `<div class="panel stock-report-card"><strong>${esc(s.name)}</strong>${stockBalanceMarkup(s.id)}</div>`).join('') || '<div class="empty">添加物料后自动生成库存报表</div>'; let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades() }
+function render() { updateTradePackingAssignment(); renderFolderSelect(); let total = 0, done = 0, pending = 0; folderStocks().forEach(s => { const a = sums(s.id); total += stockTotal(s.id); done += a.done; pending += a.pending }); $('sTotal').textContent = total; $('sDone').textContent = done; $('sPending').textContent = pending; $('sAvailable').textContent = total - done - pending; renderStockList(); renderTradeList(); if ($('packing') && !$('packing').classList.contains('hidden')) renderPickingPage(); renderStockReport(); let received = new Map(); folderTrades().forEach(t => receiveItems(t).forEach(x => { if (x.name) received.set(x.name, (received.get(x.name) || 0) + num(x.qty)) })); const receivedSorted = [...received.entries()].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], 'zh-Hans')); const receivedSummary = $('receivedSummary'); if (receivedSummary) receivedSummary.textContent = '收到的物料 · '+receivedSorted.length+' 种 / '+receivedSorted.reduce((sum, entry) => sum+entry[1],0)+' 份'; $('receivedList').innerHTML = receivedSorted.map(([name, q]) => `<div class="item"><div class="main"><strong>${esc(name)}</strong></div><span class="pill" style="font-weight:700">${q} 份</span></div>`).join('') || '<p>尚无收到物料记录</p>'; renderOrders(); renderQuery(); renderMailingTrades() }
 
 
 
@@ -262,6 +262,83 @@ function renderMailingTrades() {
 
 
 // Shared stock balance presentation; keep existing stockTotal() and sums() unchanged.
+// Compact inventory report: gross stock = available + active exchanges + active sales.
+const reportOpenGroups = new Set();
+function stockReportCategory(name) {
+    const base = String(name || '').replace(/^(GD|TY|DS)(?=\s|[^\x00-\x7f])\s*/i,'').trim();
+    const group = /^杜邦带\s*\([A-D]\)$/i.test(base) ? '杜邦带' : base;
+    return group || String(name || '');
+}
+function inventoryReportData(stocks, source) {
+    const rows = stocks.map(s=>{
+        const e = {agreed:0,confirmed:0,packed:0,shipped:0,completed:0};
+        const statuses = {'已约定':'agreed','已确认':'confirmed','已打包':'packed','已邮寄':'shipped','已完成':'completed'};
+        for (const trade of source.trades) {
+            const k=statuses[trade.status];
+            if (k) e[k]+=giveItems(trade).filter(x=>x.stockId===s.id).reduce((n,x)=>n+num(x.qty),0);
+        }
+        const o={waiting:0,packed:0,completed:0};
+        for(const order of source.orders){
+            if(order.type!=='sale'||order.status==='已取消')continue;
+            const k=order.status==='已完成'?'completed':order.orderPackingPhoto?'packed':'waiting';
+            o[k]+=saleItems(order).filter(x=>x.stockId===s.id).reduce((n,x)=>n+num(x.qty),0);
+        }
+        const exchanges=Object.values(e).reduce((n,v)=>n+v,0),sales=Object.values(o).reduce((n,v)=>n+v,0);
+        const gross=stockTotal(s.id,source)+sales, out=exchanges+sales;
+        return {id:s.id,name:s.name,category:stockReportCategory(s.name),gross,out,free:gross-out,exchanges,sales,waiting:e.agreed+e.confirmed+o.waiting,packed:e.packed+o.packed,shipped:e.shipped,completed:e.completed+o.completed,e,o};
+    });
+    const sum = items => items.reduce((a,r)=>{for(const k of ['gross','out','free','exchanges','sales','waiting','packed','shipped','completed'])a[k]+=r[k];return a},{gross:0,out:0,free:0,exchanges:0,sales:0,waiting:0,packed:0,shipped:0,completed:0});
+    const map = new Map();
+    rows.forEach(r=>{if(!map.has(r.category))map.set(r.category,[]);map.get(r.category).push(r)});
+    const groups = [...map].map(([name,items])=>({name,items,...sum(items),shortages:items.filter(r=>r.free<0).length}));
+    return {rows,groups,total:sum(rows)};
+}
+function stockReportFree(value) {
+    return '<span class="report-free '+(value<0?'report-negative':value===0?'report-zero':'')+'">'+value+'</span>';
+}
+function toggleStockReportGroup(button) {
+    const key=button.dataset.reportGroup, open=button.getAttribute('aria-expanded')==='true';
+    if(open)reportOpenGroups.delete(key);else reportOpenGroups.add(key);
+    button.setAttribute('aria-expanded',String(!open));
+    button.closest('tr').classList.toggle('report-expanded',!open);
+    document.querySelectorAll('#reportList [data-report-member]').forEach(row=>{if(row.dataset.reportMember===key)row.hidden=open;});
+    const buttons=[...document.querySelectorAll('#reportList [data-report-group]')];
+    $('reportExpandAll').textContent=buttons.length&&buttons.every(b=>b.getAttribute('aria-expanded')==='true')?'收起全部':'展开全部';
+}
+function toggleAllStockReportGroups() {
+    const buttons=[...document.querySelectorAll('#reportList [data-report-group]')];
+    const open=buttons.some(b=>b.getAttribute('aria-expanded')!=='true');
+    buttons.forEach(b=>{if((b.getAttribute('aria-expanded')==='true')!==open)toggleStockReportGroup(b)});
+    $('reportExpandAll').textContent=open?'收起全部':'展开全部';
+}
+function renderStockReport() {
+    const report=inventoryReportData(folderStocks(),db),t=report.total;
+    $('reportGross').textContent=t.gross;
+    $('reportOut').textContent=t.out;
+    $('reportFree').textContent=t.free;
+    $('reportFree').classList.toggle('report-negative',t.free<0);
+    $('reportOutgoingSplit').textContent='互换 '+t.exchanges+' · 销售 '+t.sales;
+    $('reportWaiting').textContent=t.waiting;
+    $('reportPacked').textContent=t.packed;
+    $('reportShipped').textContent=t.shipped;
+    $('reportCompleted').textContent=t.completed;
+    const term=$('reportStockSearch').value.trim().toLowerCase();
+    const groups=report.groups.filter(g=>!term||g.name.toLowerCase().includes(term)||g.items.some(r=>r.name.toLowerCase().includes(term)));
+    $('reportExpandAll').disabled=!groups.length;
+    $('reportExpandAll').textContent=groups.length&&groups.every(g=>!!term||reportOpenGroups.has(activeFolderId+':'+g.name))?'收起全部':'展开全部';
+    $('reportList').innerHTML=groups.map(g=>{
+        const key=activeFolderId+':'+g.name, open=reportOpenGroups.has(key)||!!term, attr=esc(key), qty=r=>'<td>'+r.gross+'</td><td>'+r.out+'</td><td>'+stockReportFree(r.free)+'</td>';
+        const group='<tr class="report-group '+(open?'report-expanded':'')+'"><th scope="row"><button type="button" class="report-group-button" data-report-group="'+attr+'" aria-expanded="'+open+'" onclick="toggleStockReportGroup(this)"><span class="report-chevron" aria-hidden="true">›</span><span>'+esc(g.name)+(g.shortages?'<small class="report-negative"> · '+g.shortages+' 款不足</small>':'')+'</span></button></th>'+qty(g)+'</tr>';
+        const members=g.items.map(r=>{
+            const ex='互换 '+r.exchanges+'（待打包 '+(r.e.agreed+r.e.confirmed)+' · 已打包 '+r.e.packed+(r.e.shipped?' · 已邮寄 '+r.e.shipped:'')+' · 已完成 '+r.e.completed+'）';
+            const sale=r.sales?' · 销售 '+r.sales+'（待打包 '+r.o.waiting+' · 已打包 '+r.o.packed+' · 已完成 '+r.o.completed+'）':' · 销售 0';
+            if(g.items.length===1&&g.name===r.name)return '<tr data-report-member="'+attr+'" class="report-breakdown" '+(open?'':'hidden')+'><td colspan="4">'+ex+sale+'</td></tr>';
+            return '<tr data-report-member="'+attr+'" class="report-member" '+(open?'':'hidden')+'><th scope="row">'+esc(r.name)+'</th>'+qty(r)+'</tr><tr data-report-member="'+attr+'" class="report-breakdown" '+(open?'':'hidden')+'><td colspan="4">'+ex+sale+'</td></tr>';
+        }).join('');
+        return group+members;
+    }).join('')||'<tr><td colspan="4" class="empty">没有符合条件的物料</td></tr>';
+}
+
 function stockBalanceMarkup(stockId) {
     const total = stockTotal(stockId), { done, pending } = sums(stockId);
     const onHand = total - done, available = onHand - pending;
