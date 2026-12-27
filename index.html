@@ -468,7 +468,8 @@
                 <div id="tradePackingList"></div>
                 <label for="tradePackingSelect">销售订单</label>
                 <select id="tradePackingSelect"></select>
-                <button id="tradePackingAdd" class="btn alt" type="button" onclick="addPackingOrder()">＋ 选已有订单</button>
+                <button id="tradePackingAdd" class="btn" type="button" onclick="addPackingOrder()" disabled>保存一起打包的订单</button>
+                <p id="tradePackingSaveStatus" class="muted" role="status" hidden></p>
             </details>
         </section>
         <section id="stock" class="hidden">

@@ -630,6 +630,13 @@ function packingOrderChoices(trade) {
 function renderPackingOrders(trade) {
     const fieldset = $('tradePackingOrders');
     fieldset.hidden = !trade;
+    const sameTrade = fieldset.dataset.tradeId === (trade?.id || '');
+    fieldset.dataset.tradeId = trade?.id || '';
+    const feedback = $('tradePackingSaveStatus');
+    if (!sameTrade && feedback) {
+        feedback.textContent = '';
+        feedback.hidden = true;
+    }
     if (!trade) return;
 
     const list = $('tradePackingList');
@@ -658,13 +665,19 @@ function renderPackingOrders(trade) {
     }
 
     const select = $('tradePackingSelect');
-    const selected = select.value;
+    const selected = sameTrade ? select.value : '';
     const choices = packingOrderChoices(trade);
     select.replaceChildren(new Option(choices.length ? '请选择订单' : '暂无可选订单', ''),
         ...choices.map(order => new Option([order.party, formatDate(order.date), packingOrderSummary(order)]
             .filter(Boolean).join(' · '), order.id)));
     if (choices.some(order => order.id === selected)) select.value = selected;
-    select.disabled = $('tradePackingAdd').disabled = !choices.length;
+    select.disabled = !choices.length;
+    const save = $('tradePackingAdd');
+    save.disabled = !select.value;
+    select.onchange = () => {
+        save.disabled = !select.value;
+        if (feedback) feedback.hidden = true;
+    };
 }
 
 function addPackingOrder() {
@@ -686,7 +699,15 @@ function setPackingTrade(orderId, add) {
     const { packingTradeId, ...order } = previous;
     if (add) order.packingTradeId = trade.id;
     db.orders[index] = order;
-    if (!persist()) db.orders[index] = previous;
+    if (!persist()) {
+        db.orders[index] = previous;
+        return;
+    }
+    const feedback = $('tradePackingSaveStatus');
+    if (feedback) {
+        feedback.textContent = add ? '已保存。订单已加入一起打包。' : '已保存。订单已移出一起打包。';
+        feedback.hidden = false;
+    }
 }
 
 
