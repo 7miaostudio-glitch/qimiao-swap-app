@@ -328,9 +328,11 @@ export function mountPackingOwner({ dbSdk, firestore, owner, canReadStaff, getDa
     new MutationObserver(() => { if (bulk.open && !assignmentBusy) renderBulkList(); })
         .observe(picking, { childList: true });
 
-    const progress = node('section', '', panel);
+    const progress = node('details', '', panel);
     progress.className = 'fieldGroup';
-    node('h3', '打包进度', progress);
+    const progressTitle = node('summary', '打包进度', progress);
+    progressTitle.style.cursor = 'pointer';
+    progressTitle.style.fontWeight = '700';
     const summary = node('p', '', progress);
     summary.className = 'summary';
     summary.setAttribute('role', 'status');
