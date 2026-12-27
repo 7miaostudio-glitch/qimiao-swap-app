@@ -627,6 +627,10 @@ function packingOrderChoices(trade) {
             String(b.date || '').localeCompare(String(a.date || '')));
 }
 
+function packingLinkedOrders(trade) {
+    return folderOrders().filter(order => order.type === 'sale' && order.packingTradeId === trade.id);
+}
+
 function renderPackingOrders(trade) {
     const fieldset = $('tradePackingOrders');
     fieldset.hidden = !trade;
@@ -641,7 +645,7 @@ function renderPackingOrders(trade) {
 
     const list = $('tradePackingList');
     list.replaceChildren();
-    const orders = folderOrders().filter(order => order.type === 'sale' && order.packingTradeId === trade.id);
+    const orders = packingLinkedOrders(trade);
     if (!orders.length) list.textContent = '暂时没有一起打包的订单。';
     for (const order of orders) {
         const row = document.createElement('div');
@@ -1201,11 +1205,18 @@ function markPickingDownload(id, folderId, marked = true) {
 
 function showPickingTrade() {
     const trade = orderedTrades().find(record => record.id === $('pickingTrade').value);
-    const items = trade ? [...packingExpected(giveItems(trade))] : [];
+    const exchangeItems = trade ? [...packingExpected(giveItems(trade))] : [];
+    const orders = trade ? packingLinkedOrders(trade).filter(order => order.status !== '已取消') : [];
+    const orderItems = [...packingExpected(orders.flatMap(saleItems))];
+    const items = [
+        ...exchangeItems.map(([stockId, qty]) => ['trade:' + stockId, qty, stockId, false]),
+        ...orderItems.map(([stockId, qty]) => ['order:' + stockId, qty, stockId, true])
+    ];
     const total = items.reduce((sum, [, qty]) => sum + qty, 0);
     const key = JSON.stringify([activeFolderId, trade?.id, [...items].sort()]);
     const finishedByStaff = Boolean(trade?.packingStaffJobId);
-    const picked = finishedByStaff ? new Set(items.map(([id]) => id)) : pickedPackingItems.get(key) || new Set();
+    const picked = pickedPackingItems.get(key) || new Set();
+    if (finishedByStaff) exchangeItems.forEach(([id]) => picked.add('trade:' + id));
     const progress = $('pickingProgress');
     const updateProgress = () => {
         if (!progress) return;
@@ -1214,24 +1225,24 @@ function showPickingTrade() {
         progress.hidden = !total;
     };
     $('pickingPageTotal').textContent = items.length
-        ? items.length + ' 款 · 共 ' + total + ' 件'
+        ? new Set(items.map(([, , stockId]) => stockId)).size + ' 款 · 共 ' + total + ' 件'
         : trade ? '这笔记录没有送出物料。' : '请选择一笔交换记录。';
-    $('pickingPageItems').replaceChildren(...items.map(([id, qty]) => {
+    $('pickingPageItems').replaceChildren(...items.map(([id, qty, stockId, fromOrder]) => {
         const row = document.createElement('li');
         const label = document.createElement('label');
         const tick = document.createElement('input');
         tick.type = 'checkbox';
         tick.checked = picked.has(id);
-        tick.disabled = finishedByStaff;
+        tick.disabled = finishedByStaff && !fromOrder;
         const name = document.createElement('span');
-        const stock = db.stocks.find(item => item.id === id);
+        const stock = db.stocks.find(item => item.id === stockId);
         const photo = packingStockPhoto(stock);
         if (photo) {
             name.style.cssText = 'display:flex;align-items:center;gap:8px;padding-block:4px';
             name.append(packingThumbnail(photo));
         }
         const nameText = document.createElement('span');
-        nameText.textContent = stock?.name || '已删除物料';
+        nameText.textContent = (stock?.name || '已删除物料') + (fromOrder ? ' · 订单' : '');
         name.append(nameText);
         const count = document.createElement('b');
         count.textContent = '× ' + qty;
@@ -1279,9 +1290,9 @@ function showPickingTrade() {
             download.disabled = true;
             try {
                 const { downloadPickingPdf } = await import('./picking-pdf.js?v=a6-1');
-                await downloadPickingPdf(trade.person, items.map(([id, qty]) => {
-                    const stock = db.stocks.find(item => item.id === id);
-                    return { name: stock?.name || '已删除物料', qty, photo: packingStockPhoto(stock) };
+                await downloadPickingPdf(trade.person, items.map(([id, qty, stockId, fromOrder]) => {
+                    const stock = db.stocks.find(item => item.id === stockId);
+                    return { name: (stock?.name || '已删除物料') + (fromOrder ? ' · 订单' : ''), qty, photo: packingStockPhoto(stock) };
                 }));
                 markPickingDownload(trade.id, trade.folderId);
             } catch (error) {
