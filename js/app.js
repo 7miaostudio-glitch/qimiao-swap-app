@@ -1,4 +1,13 @@
 // Navigation, rendering, and stock/trade forms.
+if (!document.getElementById('stockCatalogListHeader') || !document.getElementById('tradeStatusFilter')) {
+    // An older cached page may load scripts from a newer deployment.
+    const page = new URL(window.location.href);
+    if (page.searchParams.get('layout') !== 'studio-layout-2') {
+        page.searchParams.set('layout', 'studio-layout-2');
+        window.location.replace(page.href);
+    }
+    throw new Error('页面版本未更新，请关闭此标签页后重新打开奇喵 Studio。');
+}
 
 
 
