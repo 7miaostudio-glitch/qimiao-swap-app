@@ -462,14 +462,14 @@
                         <textarea id="packingReminderText" aria-label="核对提醒内容" rows="3" readonly hidden></textarea>
                     </div>
                 </fieldset>
-                <fieldset id="tradePackingOrders" class="fieldGroup" hidden>
-                    <legend>一起打包的订单</legend>
-                    <div id="tradePackingList"></div>
-                    <label for="tradePackingSelect">销售订单</label>
-                    <select id="tradePackingSelect"></select>
-                    <button id="tradePackingAdd" class="btn alt" type="button" onclick="addPackingOrder()">＋ 选已有订单</button>
-                </fieldset>
             </div>
+            <details id="tradePackingOrders" class="panel" hidden>
+                <summary style="cursor:pointer;font-weight:700">一起打包的订单</summary>
+                <div id="tradePackingList"></div>
+                <label for="tradePackingSelect">销售订单</label>
+                <select id="tradePackingSelect"></select>
+                <button id="tradePackingAdd" class="btn alt" type="button" onclick="addPackingOrder()">＋ 选已有订单</button>
+            </details>
         </section>
         <section id="stock" class="hidden">
             <div class="sectionTitle">
