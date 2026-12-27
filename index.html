@@ -415,6 +415,7 @@
                     <select id="pickingFilterStatus"><option value="">全部状态</option><option>已约定</option><option>已打包</option><option>已邮寄</option><option>已完成</option><option>已取消</option></select></div>
                 <div class="packing-filter-controls">
                     <small id="pickingFilterResult" role="status"></small>
+                    <button id="pickingFilterUnsent" class="btn alt" type="button" aria-pressed="false">已打包 · 未标记提醒</button>
                     <button id="pickingFilterClear" class="btn alt" type="button">清除筛选</button>
                 </div>
                 <div class="packing-record-select"><label for="pickingTrade">选择交换记录</label>
@@ -456,6 +457,7 @@
                     </dialog>
                     <div id="packingReminder" hidden>
                         <button class="btn alt" type="button" id="packingReminderCopy">复制核对提醒</button>
+                        <button class="btn alt" type="button" id="packingReminderSent">标记提醒已发</button>
                         <p id="packingReminderStatus" role="status"></p>
                         <textarea id="packingReminderText" aria-label="核对提醒内容" rows="3" readonly hidden></textarea>
                     </div>

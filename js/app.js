@@ -899,8 +899,24 @@ function renderPackingReminder(trade, ready) {
         status.textContent = '';
     }
     reminder.hidden = !ready;
+    const sent = $('packingReminderSent');
+    const sentAt = ready && trade.packingReminderSentAt;
+    if (sent) {
+        sent.textContent = sentAt ? '撤销已发标记' : '标记提醒已发';
+        sent.onclick = ready ? () => {
+            const record = db.trades.find(row => row.id === id);
+            if (!record) return;
+            const previous = record.packingReminderSentAt;
+            if (previous) delete record.packingReminderSentAt;
+            else record.packingReminderSentAt = new Date().toISOString();
+            if (!persist()) {
+                if (previous) record.packingReminderSentAt = previous;
+                else delete record.packingReminderSentAt;
+            }
+        } : null;
+    }
     const copiedAt = ready && trade.packingReminderCopiedAt && new Date(trade.packingReminderCopiedAt);
-    status.textContent = copiedAt && !Number.isNaN(copiedAt.getTime())
+    status.textContent = sentAt ? '✓ 提醒已标记发送' : copiedAt && !Number.isNaN(copiedAt.getTime())
         ? '✓ 提醒已复制 · ' + copiedAt.toLocaleString('zh-MY', {
             timeZone: 'Asia/Kuala_Lumpur', day: '2-digit', month: '2-digit', year: 'numeric',
             hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
@@ -1106,6 +1122,8 @@ function renderPickingPage() {
     const method = $('pickingFilterMethod');
     const status = $('pickingFilterStatus');
     const clear = $('pickingFilterClear');
+    const unsent = $('pickingFilterUnsent');
+    const unsentOnly = unsent?.getAttribute('aria-pressed') === 'true';
     const result = $('pickingFilterResult');
     const current = select.value;
     const all = orderedTrades();
@@ -1119,9 +1137,9 @@ function renderPickingPage() {
     const trades = filterPickingTrades(all, {
         query: search?.value.trim().normalize('NFKC').toLowerCase() || '',
         date: date?.value, method: method?.value, status: status?.value
-    });
+    }).filter(trade => !unsentOnly || (trade.status === '已打包' && !trade.packingReminderSentAt));
     select.replaceChildren(new Option(trades.length ? '请选择打包交换记录' : '没有符合的交换记录', ''), ...trades.map(trade =>
-        new Option([trade.person, formatDate(trade.date), trade.status, packingAssignmentLabel(trade), trade.pickingListDownloaded && '✓ 拣货单已下载'].filter(Boolean).join(' · '), trade.id)
+        new Option([trade.person, formatDate(trade.date), trade.status, unsentOnly && trade.packingReminderCopiedAt && '提醒已复制 · 待核对', packingAssignmentLabel(trade), trade.pickingListDownloaded && '✓ 拣货单已下载'].filter(Boolean).join(' · '), trade.id)
     ));
     select.value = trades.some(trade => trade.id === current) ? current : '';
     select.onchange = showPickingTrade;
@@ -1130,7 +1148,18 @@ function renderPickingPage() {
         if (filter) filter.onchange = renderPickingPage;
     }
     if (result) result.textContent = '符合条件：' + trades.length + ' 笔';
+    if (unsent) unsent.onclick = () => {
+        unsent.setAttribute('aria-pressed', String(!unsentOnly));
+        if (!unsentOnly) status.value = '已打包';
+        else if (status.value === '已打包') status.value = '';
+        renderPickingPage();
+    };
+    if (status && unsent) status.onchange = () => {
+        if (status.value !== '已打包') unsent.setAttribute('aria-pressed', 'false');
+        renderPickingPage();
+    };
     if (clear) clear.onclick = () => {
+        unsent?.setAttribute('aria-pressed', 'false');
         for (const input of [search, date, method, status]) input.value = '';
         renderPickingPage();
     };
