@@ -576,16 +576,17 @@
                         class="btn alt" onclick="closeTrade()">取消</button></div><button class="btn danger hidden"
                     style="width:100%;margin-top:10px" id="deleteTrade" onclick="deleteTrade()">删除此记录</button>
             </div>
+            <div class="panel tradeRecordSearch" role="search" aria-label="搜索互换记录">
+                <label for="tradeSearch" style="display:block;margin:0 0 6px;font-weight:800">搜索互换记录</label>
+                <input class="search" type="search" id="tradeSearch" placeholder="名字、账号、电话或送出物料" oninput="applyTradeFilters()" style="width:100%;min-height:44px;margin:0">
+                <p id="tradeFilterCount" class="muted" role="status" style="margin:8px 0 0"></p>
+            </div>
             <details class="panel tradeFilters" aria-label="互换筛选">
                 <summary style="font-weight:800;cursor:pointer;padding:8px 0">筛选互换记录</summary>
                 <div class="tradeFiltersHeader" style="justify-content:flex-end;margin-top:8px">
                     <button class="btn alt" type="button" id="tradeClearFilters" onclick="clearTradeFilters()" disabled>清除筛选</button>
                 </div>
                 <div class="tradeFilterGrid">
-                    <div class="tradeFilterSearch">
-                        <label for="tradeSearch">搜索记录</label>
-                        <input type="search" id="tradeSearch" placeholder="名字、账号、电话或送出物料" oninput="applyTradeFilters()">
-                    </div>
                     <div>
                         <label for="tradeStatusFilter">互换状态</label>
                         <select id="tradeStatusFilter" onchange="applyTradeFilters()"><option value="">全部状态</option><option value="已约定">已约定</option><option value="已打包">已打包</option><option value="已邮寄">已邮寄</option><option value="已完成">已完成</option><option value="已取消">已取消</option></select>
@@ -607,7 +608,6 @@
                         <select id="tradeHandoffFilter" onchange="applyTradeFilters()"><option value="">全部交接状态</option><option value="waiting">等对方给我</option></select>
                     </div>
                 </div>
-                <p id="tradeFilterCount" class="muted" role="status"></p>
             </details>
             <details class="panel" id="tradeListDisclosure"><summary style="font-weight:800;cursor:pointer;padding:8px 0">交换记录名单</summary><div id="tradeList" style="margin-top:10px"></div></details>
         </section>
