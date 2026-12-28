@@ -2,6 +2,61 @@
 
 const KEY = 'qimiao_swap_v1';
 const FOLDER_KEY = 'qimiao_swap_active_folder_v1';
+let largeCache;
+let useLargeCache = false;
+let pendingCacheWrite = null;
+let cacheWriteFailed = false;
+
+function openLargeStudioCache() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open('qimiao-studio-cache', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('snapshots');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => reject(new Error('本机储存暂时无法开启。'));
+    });
+}
+
+function queueStudioCache(raw) {
+    if (!useLargeCache) {
+        try {
+            localStorage.setItem(KEY, raw);
+            return null;
+        } catch (error) {
+            if (!largeCache || !['QuotaExceededError', 'NS_ERROR_DOM_QUOTA_REACHED'].includes(error.name)) throw error;
+            useLargeCache = true;
+        }
+    }
+    const task = (pendingCacheWrite || Promise.resolve()).catch(() => {}).then(() => new Promise((resolve, reject) => {
+        const transaction = largeCache.transaction('snapshots', 'readwrite');
+        transaction.oncomplete = resolve;
+        transaction.onabort = () => reject(transaction.error || new Error('本机储存写入中断。'));
+        transaction.objectStore('snapshots').put(raw, KEY);
+    }));
+    pendingCacheWrite = task;
+    task.then(() => {
+        if (pendingCacheWrite === task) {
+            pendingCacheWrite = null;
+            cacheWriteFailed = false;
+        }
+    }, () => {
+        if (pendingCacheWrite === task) {
+            pendingCacheWrite = null;
+            cacheWriteFailed = true;
+        }
+    });
+    return task;
+}
+
+window.saveStudioCache = raw => queueStudioCache(raw);
+
+window.addEventListener('beforeunload', event => {
+    if (pendingCacheWrite || cacheWriteFailed) {
+        event.preventDefault();
+        event.returnValue = '';
+    }
+});
+
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 let db = normalizeDb();
 let photoData = '';
@@ -42,6 +97,26 @@ window.setAppDb = value => {
     if (!db.folders.some(folder => folder.id === activeFolderId)) activeFolderId = db.folders[0].id;
     saveFolderPreference(activeFolderId);
 };
+window.initializeStudioCache = async () => {
+    try {
+        largeCache = await openLargeStudioCache();
+        const raw = await new Promise((resolve, reject) => {
+            const request = largeCache.transaction('snapshots').objectStore('snapshots').get(KEY);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        if (raw) {
+            const saved = JSON.parse(raw);
+            if (Array.isArray(saved.stocks) && Array.isArray(saved.trades)) {
+                useLargeCache = true;
+                window.setAppDb(saved);
+            }
+        }
+    } catch (error) {
+        console.warn('Studio large cache unavailable:', error);
+    }
+};
+
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = x => Math.max(0, Math.floor(Number(x) || 0));
@@ -117,7 +192,33 @@ function waHref(phone) { let n = String(phone || '').replace(/\D/g, ''); if (n.s
 
 function safeWebHref(value) { try { const url = new URL(/^https?:\/\//i.test(String(value || '')) ? String(value) : 'https://' + String(value || '')); return ['http:', 'https:'].includes(url.protocol) ? url.href : '' } catch (e) { return '' } }
 
-function persist() { try { localStorage.setItem(KEY, JSON.stringify(db)); render(); if (window.firebaseStore) window.firebaseStore.save(db).catch(e => { console.error(e); $('syncStatus').textContent = 'Firebase 同步失败；数据仍保存在本机缓存。' }); return true } catch (e) { alert('本地储存空间不足，请缩小照片并先导出备份。'); return false } }
+function persist() {
+    let raw;
+    let localWrite;
+    try {
+        raw = JSON.stringify(db);
+        localWrite = queueStudioCache(raw);
+    } catch (error) {
+        alert('本机无法保存资料，请先导出 JSON 备份。');
+        return false;
+    }
+    const saveCloud = snapshot => window.firebaseStore?.save(snapshot).catch(error => {
+        console.error(error);
+        $('syncStatus').textContent = 'Firebase 同步失败；数据仍保存在本机缓存。';
+    });
+    render();
+    if (localWrite) {
+        $('syncStatus').textContent = '正在保存本机资料…';
+        localWrite.then(() => {
+            if (window.firebaseStore) saveCloud(JSON.parse(raw));
+            else $('syncStatus').textContent = '已保存到本机。';
+        }, error => {
+            console.error(error);
+            $('syncStatus').textContent = '本机保存失败。请保留页面并导出 JSON 备份。';
+        });
+    } else saveCloud(db);
+    return true;
+}
 
 function giveItems(t) { return Array.isArray(t.giveItems) ? t.giveItems : (t.stockId ? [{ stockId: t.stockId, qty: num(t.qty) }] : []) }
 

@@ -122,6 +122,7 @@ async function mountStudioLogin() {
                 for (const name of ['data', 'app', 'backup']) {
                     if (request !== generation) return;
                     await loadOwnerScript(name, version);
+                    if (name === 'data') await window.initializeStudioCache?.();
                 }
                 if (request !== generation) return;
                 await loadOwnerScript('firebase-vip-lookup-v2', version, true);

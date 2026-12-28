@@ -52,12 +52,13 @@ if (!dataApiReady) {
       return error?.name==='QuotaExceededError'||error?.name==='NS_ERROR_DOM_QUOTA_REACHED'||
         (!error?.code && /quota has been exceeded/i.test(error?.message||''));
     }
-    function saveCloudCache(raw){
+    async function saveCloudCache(raw){
       try {
-        localStorage.setItem(cacheKey,raw);
+        if(window.saveStudioCache)await window.saveStudioCache(raw);
+        else localStorage.setItem(cacheKey,raw);
         cacheIsFull=false;
       } catch(error) {
-        if(!isLocalQuota(error))throw error;
+        if(!isLocalQuota(error) && !window.saveStudioCache)throw error;
         cacheIsFull=true;
       }
     }
@@ -302,7 +303,7 @@ if (!dataApiReady) {
         throw Error('照片已保存到云端，请重新同步以载入。');
       }
       window.setAppDb(data);
-      try{saveCloudCache(next);}catch{uiStatus('已保存到云端，本机缓存空间不足。');}
+      try{await saveCloudCache(next);}catch{uiStatus('已保存到云端，本机缓存空间不足。');}
       await rememberSnapshot(s.uid,next,await hash(next));
       window.render();
     });
@@ -450,7 +451,7 @@ if (!dataApiReady) {
           const nextRaw=encode(data);
           await writeSnapshot(s,nextRaw);
           window.setAppDb(data);
-          try{saveCloudCache(encode(window.getAppDb()));}catch{uiStatus('云端已保存，但本机缓存空间不足。请重新连接。');}
+          try{await saveCloudCache(encode(window.getAppDb()));}catch{uiStatus('云端已保存，但本机缓存空间不足。请重新连接。');}
           window.render();
           try{await publishCatalogue(s,nextRaw);}catch(e){lookupStatus('已保存收到物料；VIP 网页回传失败：'+e.message);}
         });
@@ -608,7 +609,7 @@ if (!dataApiReady) {
             await writeSnapshot(s,nextRaw);
             if(session!==s||auth.currentUser?.uid!==s.uid)throw Error('账号已变更，请重新连接');
             window.setAppDb(data);
-            try{saveCloudCache(encode(window.getAppDb()));}catch{status.textContent='云端已保存，本机缓存空间不足。请重新连接。';}
+            try{await saveCloudCache(encode(window.getAppDb()));}catch{status.textContent='云端已保存，本机缓存空间不足。请重新连接。';}
             window.render();
             try{await publishCatalogue(s,nextRaw);}catch(e){lookupStatus('收到物料已保存；VIP 网页回传失败：'+e.message);}
           }finally{root.inert=false;nav.inert=false;connectButton.disabled=wasDisabled;}
@@ -1309,8 +1310,8 @@ if (!dataApiReady) {
           session=null;
           throw Error('打包记录已写入云端，请重新同步后合并本机其他修改。');
         }
-        saveCloudCache(next);
         window.setAppDb(data);
+        await saveCloudCache(next);
         await rememberSnapshot(s.uid,next,await hash(next));
         window.render();
       }
@@ -1457,7 +1458,7 @@ if (!dataApiReady) {
           if(!window.checkExchangeSave(candidate,null,data.trades))throw Error('未建立重复互换');
           data.trades.push(candidate);
           await writeSnapshot(s,encode(data),{reqRef,data,uid:req.vipUid});
-          window.setAppDb(data);saveCloudCache(encode(window.getAppDb()));window.render();
+          window.setAppDb(data);await saveCloudCache(encode(window.getAppDb()));window.render();
         });
         await refreshRequests();uiStatus('申请已更新');
       }finally{root.inert=false;nav.inert=false;connectButton.disabled=false;}
@@ -1592,8 +1593,8 @@ if (!dataApiReady) {
         phase='载入本机页面';
         if(encode(window.getAppDb())!==localRaw)throw Error('同步期间本机资料发生变化，请重新连接');
         if(next!==local){
-          saveCloudCache(nextRaw);
           window.setAppDb(next);
+          await saveCloudCache(nextRaw);
         }
         await rememberSnapshot(user.uid,nextRaw,await hash(nextRaw));
         session=s;
@@ -1641,8 +1642,8 @@ if (!dataApiReady) {
         await writeSnapshot(s,next,null,false);
         assertSession(s);
         if(encode(window.getAppDb())!==raw)throw Error('打包记录已写入云端，请重新连接并合并本机修改。');
-        saveCloudCache(next);
         window.setAppDb(data);
+        await saveCloudCache(next);
         await rememberSnapshot(s.uid,next,await hash(next));
         window.render();
         if(!packed){
