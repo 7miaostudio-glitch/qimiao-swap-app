@@ -778,6 +778,17 @@ function renderTradeList() {
 
     const stockNames = new Map(db.stocks.map(stock => [stock.id, stock.name]));
     const outgoingByTrade = new Map(allTrades.map(trade => [trade, giveItems(trade)]));
+    const diffractionCardTradeIds = new Set();
+    for (const trade of allTrades) {
+        if (trade.status === '已取消' || trade.mergedInto) continue;
+        const hasCard = outgoingByTrade.get(trade).some(item =>
+            stockNames.get(item.stockId)?.trim() === '衍射卡' && num(item.qty) > 0
+        );
+        if (hasCard) {
+            diffractionCardTradeIds.add(trade.id);
+            if (trade.followUpOf) diffractionCardTradeIds.add(trade.followUpOf);
+        }
+    }
     const materialIds = [...new Set([...outgoingByTrade.values()].flat().map(item => item.stockId).filter(Boolean))];
     const materialOptions = materialIds.map(id => new Option(stockNames.get(id) || '已删除物料', id));
     materialOptions.sort((a, b) => a.text.localeCompare(b.text, 'zh'));
@@ -799,7 +810,7 @@ function renderTradeList() {
     }).sort((a, b) => Number(!!flags.get(b)?.pinned) - Number(!!flags.get(a)?.pinned));
     $('tradeClearFilters').disabled = !hasFilters;
     $('tradeFilterCount').textContent = hasFilters ? `显示 ${matches.length} / ${allTrades.length} 条互换记录` : `共 ${allTrades.length} 条互换记录`;
-    $('tradeList').innerHTML = matches.map(t => `<div class="item ${statusFieldClass(t.status)}" ${flags.has(t)?'style="border:2px solid #dc243d;border-left-width:6px;padding:10px;border-radius:12px"':''}><div class="main">${exchangeWarning(flags.get(t))}${t.mergedInto ? '<span class="chip">已合并 · 不计库存</span>' : ''}<strong>${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong>${packingAssignmentBadge(t)}${isWaitingForExchangeItem(t) ? '<span class="chip">等对方给我</span>' : t.handedIn === true && t.status !== '已取消' ? '<span class="chip">我已收到</span>' : ''}${t.pickingListDownloaded ? '<span class="chip">✓ 拣货单已下载</span>' : ''}<div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div>${packedDuplicatePair(t, flags.get(t)?.other) ? `<button class="btn alt" type="button" data-trade-id="${esc(t.id)}" data-other-id="${esc(flags.get(t).other.id)}" onclick="mergePackedDuplicate(this)">合并重复</button>` : ''}${canAddTradeFollowUp(t) ? `<button class="btn alt" type="button" style="flex:none;white-space:nowrap" data-source-id="${esc(t.id)}" onclick="openTradeFollowUp(this.dataset.sourceId)">${t.status === '已打包' ? '＋ 加码 Pick List' : '＋ 追加互换'}</button>` : ''}<button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || `<div class="empty">${hasFilters ? '没有符合筛选条件的交换记录' : '还没有交换记录 💌'}</div>`;
+    $('tradeList').innerHTML = matches.map(t => `<div class="item ${statusFieldClass(t.status)}" ${flags.has(t)?'style="border:2px solid #dc243d;border-left-width:6px;padding:10px;border-radius:12px"':''}><div class="main">${exchangeWarning(flags.get(t))}${t.mergedInto ? '<span class="chip">已合并 · 不计库存</span>' : ''}<strong>${diffractionCardTradeIds.has(t.id) ? '<span title="已登记衍射卡">** </span>' : ''}${esc(t.person)} <span class="pill ${statusPillClass(t.status)}">${esc(t.status)}</span></strong>${packingAssignmentBadge(t)}${isWaitingForExchangeItem(t) ? '<span class="chip">等对方给我</span>' : t.handedIn === true && t.status !== '已取消' ? '<span class="chip">我已收到</span>' : ''}${t.pickingListDownloaded ? '<span class="chip">✓ 拣货单已下载</span>' : ''}<div class="muted">${esc(t.account || '未填写 IG')} · ${t.igLink && safeWebHref(t.igLink) ? `<a href="${esc(safeWebHref(t.igLink))}" target="_blank" rel="noopener noreferrer">IG 链接</a> · ` : ''}${t.phone ? `电话 <a href="${waHref(t.phone)}" target="_blank" rel="noopener">${esc(t.phone)}</a>` : '电话 未填写'} · 微信 ${esc(t.wechat || '未填写')} · ${esc(t.method || '邮寄')} · ${esc(formatDate(t.date))}</div><div class="qty">送出：${giveItems(t).map(x => `${esc(db.stocks.find(s => s.id === x.stockId)?.name || '已删除物料')} × ${num(x.qty)}`).join('、')}</div><div class="muted">收到：${receiveItems(t).map(x => `${esc(x.name)} × ${num(x.qty)}`).join('、') || '未填写'}</div></div>${packedDuplicatePair(t, flags.get(t)?.other) ? `<button class="btn alt" type="button" data-trade-id="${esc(t.id)}" data-other-id="${esc(flags.get(t).other.id)}" onclick="mergePackedDuplicate(this)">合并重复</button>` : ''}${canAddTradeFollowUp(t) ? `<button class="btn alt" type="button" style="flex:none;white-space:nowrap" data-source-id="${esc(t.id)}" onclick="openTradeFollowUp(this.dataset.sourceId)">${t.status === '已打包' ? '＋ 加码 Pick List' : '＋ 追加互换'}</button>` : ''}<button class="icon" onclick="openTrade('${t.id}')" aria-label="编辑">✎</button></div>`).join('') || `<div class="empty">${hasFilters ? '没有符合筛选条件的交换记录' : '还没有交换记录 💌'}</div>`;
 }
 
 
